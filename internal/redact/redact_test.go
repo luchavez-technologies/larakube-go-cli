@@ -18,6 +18,7 @@ func TestCopy(t *testing.T) {
 		{"a pair", "GET /?token=abc&page=2\n", "GET /?token=••••••&page=2\n"},
 		{"a quoted pair", `db_password="a b" ok` + "\n", `db_password=•••••• ok` + "\n"},
 		{"a label before it", "Admin: password Pw-1\n", "Admin: ••••••\n"},
+		{"a path further on", "expiration: revoked lease: lease_id=auth/token/create\n", "expiration: revoked lease: lease_id=auth/token/create\n"},
 		{"in color", "\x1b[31mSecret: x\x1b[0m\n", "Secret: ••••••\n"},
 		{"a sentence", "The token is old. Reason: expired\n", "The token is old. Reason: expired\n"},
 		{"an address", "token from https://example.com\n", "token from https://example.com\n"},

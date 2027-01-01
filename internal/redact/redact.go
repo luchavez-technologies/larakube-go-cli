@@ -85,7 +85,7 @@ func (r *Redactor) value(plain string) int {
 		if colon < 0 {
 			if offset == 0 {
 				// "Admin: password Pw-1" names the credential after a label instead.
-				return lastLabelBefore(plain, start)
+				return labelBefore(plain, start)
 			}
 
 			return -1
@@ -112,13 +112,14 @@ func label(text string, offset int) int {
 	return -1
 }
 
-func lastLabelBefore(text string, end int) int {
-	last := -1
-	for i := label(text, 0); i >= 0 && i < end; i = label(text, i+1) {
-		last = i
+// labelBefore finds the colon right before a word, or -1.
+func labelBefore(text string, word int) int {
+	before := strings.TrimRight(text[:word], " \t")
+	if !strings.HasSuffix(before, ":") {
+		return -1
 	}
 
-	return last
+	return len(before) - 1
 }
 
 func isClock(text string, colon int) bool {
