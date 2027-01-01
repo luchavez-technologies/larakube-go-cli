@@ -8,10 +8,15 @@ It is at an early stage. Use the [released LaraKube CLI](https://github.com/luch
 
 ```console
 $ larakube app list
-APP     ADDRESS           VERSION   NAMESPACE
-gitea   git.example.com   1.2.3     larakube-gitea
-n8n     n8n.example.com   2.1.0     larakube-n8n
+╭───────┬─────────────────┬─────────┬────────────────╮
+│ App   │ Address         │ Version │ Namespace      │
+├───────┼─────────────────┼─────────┼────────────────┤
+│ gitea │ git.example.com │ 1.2.3   │ larakube-gitea │
+│ n8n   │ n8n.example.com │ 2.1.0   │ larakube-n8n   │
+╰───────┴─────────────────┴─────────┴────────────────╯
 ```
+
+With several servers in your kubeconfig, it asks which one to use. A script is never asked: it gets the server in use now, and plain columns instead of a table.
 
 `--context` and `--kubeconfig` work as they do in `kubectl`. `--output json` prints data for scripts.
 

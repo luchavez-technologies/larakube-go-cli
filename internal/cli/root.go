@@ -3,34 +3,57 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
+	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/kube"
 )
 
+// Exit codes. 130 is what a shell reports for a program stopped with Ctrl+C.
+const (
+	exitOK        = 0
+	exitError     = 1
+	exitCancelled = 130
+)
+
 // clientFunc opens the connection only when a command needs it, so help and version work without a server.
-type clientFunc func() (kubernetes.Interface, error)
+type clientFunc func(ctx context.Context) (kubernetes.Interface, error)
 
 // Execute runs larakube and returns its exit code.
-func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var opts kube.Options
 
-	root := newRootCommand(&opts, func() (kubernetes.Interface, error) { return kube.NewClient(opts) })
+	root := newRootCommand(&opts, func(ctx context.Context) (kubernetes.Interface, error) {
+		chosen, err := chooseServer(ctx, opts, asker(stdin, stderr))
+		if err != nil {
+			return nil, err
+		}
+
+		return kube.NewClient(chosen)
+	})
 	root.SetArgs(args)
+	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 
-	if err := root.ExecuteContext(ctx); err != nil {
+	err := root.ExecuteContext(ctx)
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, huh.ErrUserAborted), errors.Is(err, context.Canceled):
+		_, _ = fmt.Fprintln(stderr, "Cancelled.")
+
+		return exitCancelled
+	default:
 		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 
-		return 1
+		return exitError
 	}
-
-	return 0
 }
 
 func newRootCommand(opts *kube.Options, client clientFunc) *cobra.Command {
@@ -43,7 +66,15 @@ func newRootCommand(opts *kube.Options, client clientFunc) *cobra.Command {
 	}
 
 	root.PersistentFlags().StringVar(&opts.Kubeconfig, "kubeconfig", "", "path to the kubeconfig file")
-	root.PersistentFlags().StringVar(&opts.Context, "context", "", "kubeconfig context to use")
+	root.PersistentFlags().StringVar(&opts.Context, "context", "", "server to use, as named in the kubeconfig")
+	cobra.CheckErr(root.RegisterFlagCompletionFunc("context", func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		names, _, err := kube.Contexts(*opts)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveError
+		}
+
+		return names, cobra.ShellCompDirectiveNoFileComp
+	}))
 	root.AddCommand(newAppCommand(client))
 
 	return root

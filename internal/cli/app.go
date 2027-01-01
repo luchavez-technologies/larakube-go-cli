@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -40,7 +39,7 @@ func newAppListCommand(client clientFunc) *cobra.Command {
 				return fmt.Errorf("unknown output %q: use %s or %s", output, outputTable, outputJSON)
 			}
 
-			clientset, err := client()
+			clientset, err := client(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -71,13 +70,12 @@ func newAppListCommand(client clientFunc) *cobra.Command {
 }
 
 func writeAppTable(w io.Writer, apps []registry.App) error {
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	_, _ = fmt.Fprintln(table, "APP\tADDRESS\tVERSION\tNAMESPACE")
+	rows := make([][]string, 0, len(apps))
 	for _, app := range apps {
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", app.Name, orDash(app.Host), orDash(app.Version), orDash(app.Namespace))
+		rows = append(rows, []string{app.Name, orDash(app.Host), orDash(app.Version), orDash(app.Namespace)})
 	}
 
-	return table.Flush()
+	return writeTable(w, []string{"App", "Address", "Version", "Namespace"}, rows)
 }
 
 func writeJSON(w io.Writer, value any) error {

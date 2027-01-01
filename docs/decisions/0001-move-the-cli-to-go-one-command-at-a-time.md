@@ -20,7 +20,8 @@ Rewriting all of it at once would stop other work for a long time and lose behav
 - **One way only.** When this program is released with a command, the PHP version of that command is removed in the same release. Until then, nothing else may depend on the command here.
 - Commands follow Go and Kubernetes habits: `larakube app list`, not `app:list`. A moved command's old name keeps working, as a hidden alias, until a breaking release removes it.
 - Data goes to stdout and messages to stderr, so output can be piped.
-- Cobra for commands and client-go for Kubernetes. Another library is added when a command needs it: Huh for the first prompt, for example.
+- Cobra for commands, client-go for Kubernetes, Huh for questions, Lip Gloss for tables, and GoReleaser for builds.
+- Questions and borders are for a person at a terminal. Without one, nothing is asked and tables are plain columns.
 
 ### The bridge stays its own program
 

@@ -3,6 +3,8 @@ package kube
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"k8s.io/client-go/kubernetes"
@@ -18,14 +20,19 @@ type Options struct {
 	Context    string
 }
 
+// Contexts returns the servers named in the kubeconfig, in order, and the one in use now.
+func Contexts(opts Options) (names []string, current string, err error) {
+	config, err := loader(opts).RawConfig()
+	if err != nil {
+		return nil, "", fmt.Errorf("load the kubeconfig: %w", err)
+	}
+
+	return slices.Sorted(maps.Keys(config.Contexts)), config.CurrentContext, nil
+}
+
 // NewClient returns a client for the chosen server.
 func NewClient(opts Options) (kubernetes.Interface, error) {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	rules.ExplicitPath = opts.Kubeconfig
-
-	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-		rules, &clientcmd.ConfigOverrides{CurrentContext: opts.Context},
-	).ClientConfig()
+	config, err := loader(opts).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("load the kubeconfig: %w", err)
 	}
@@ -37,4 +44,13 @@ func NewClient(opts Options) (kubernetes.Interface, error) {
 	}
 
 	return client, nil
+}
+
+func loader(opts Options) clientcmd.ClientConfig {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = opts.Kubeconfig
+
+	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+		rules, &clientcmd.ConfigOverrides{CurrentContext: opts.Context},
+	)
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func run(t *testing.T, client clientFunc, args ...string) (stdout, stderr string
 }
 
 func serverWith(list string) clientFunc {
-	return func() (kubernetes.Interface, error) {
+	return func(context.Context) (kubernetes.Interface, error) {
 		return fake.NewClientset(&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Namespace: registry.Namespace, Name: registry.ObjectName},
 			Data:       map[string][]byte{"registry.json": []byte(list)},
@@ -37,7 +38,7 @@ func serverWith(list string) clientFunc {
 	}
 }
 
-func noServer() (kubernetes.Interface, error) {
+func noServer(context.Context) (kubernetes.Interface, error) {
 	return nil, errors.New("no server")
 }
 
