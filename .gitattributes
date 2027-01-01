@@ -1,0 +1,2 @@
+# Windows would otherwise check files out with CRLF, and the stories compare output exactly.
+* text=auto eol=lf
