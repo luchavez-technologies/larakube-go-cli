@@ -1,0 +1,20 @@
+# The apps on a server, in columns a script can read
+exec larakube app list
+cmp stdout columns.txt
+! stderr .
+
+# The same as data
+exec larakube app list -o json
+stdout '"host": "git.example.com"'
+
+# Laravel's way of naming commands does not exist here
+! exec larakube app:list
+stderr 'unknown command'
+
+-- columns.txt --
+APP     ADDRESS           VERSION   NAMESPACE
+gitea   git.example.com   1.2.3     larakube-gitea
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"gitea\",\"host\":\"git.example.com\",\"app_version\":\"1.2.3\",\"namespace\":\"larakube-gitea\"}]"
+}}

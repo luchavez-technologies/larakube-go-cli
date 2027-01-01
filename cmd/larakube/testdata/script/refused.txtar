@@ -1,0 +1,7 @@
+# A server that turns you away is an error, never "no apps"
+! exec larakube app list
+! stdout .
+stderr '^Error: the server refused this access'
+
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.status --
+403

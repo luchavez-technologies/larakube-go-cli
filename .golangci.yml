@@ -5,6 +5,8 @@ linters:
     - bodyclose
     - copyloopvar
     - errorlint
+    - gochecknoglobals
+    - gochecknoinits
     - gocritic
     - gosec
     - misspell
@@ -12,6 +14,11 @@ linters:
     - revive
     - unconvert
     - unparam
+  exclusions:
+    rules:
+      # A compiled pattern is a constant in all but name, and a made-up server only meets the tests.
+      - path: _test\.go
+        linters: [gochecknoglobals, gosec]
 formatters:
   enable:
     - gofumpt

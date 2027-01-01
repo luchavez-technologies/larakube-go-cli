@@ -31,12 +31,6 @@ const (
 	NoRoom   State = "no_room"
 )
 
-// Kubernetes' own words for why a container is waiting, grouped by what they mean.
-var (
-	failingReasons = []string{"CrashLoopBackOff", "Error", "RunContainerError", "CreateContainerConfigError", "CreateContainerError"}
-	imageReasons   = []string{"ImagePullBackOff", "ErrImagePull", "InvalidImageName"}
-)
-
 // Part is one Deployment of an app, such as its web server or its queue worker.
 type Part struct {
 	Name      string `json:"name"`
@@ -70,6 +64,26 @@ type End struct {
 }
 
 type part struct{ namespace, name string }
+
+// Kubernetes' own words for why a container is waiting, grouped by what they mean.
+
+func isFailing(reason string) bool {
+	switch reason {
+	case "CrashLoopBackOff", "Error", "RunContainerError", "CreateContainerConfigError", "CreateContainerError":
+		return true
+	default:
+		return false
+	}
+}
+
+func isImageProblem(reason string) bool {
+	switch reason {
+	case "ImagePullBackOff", "ErrImagePull", "InvalidImageName":
+		return true
+	default:
+		return false
+	}
+}
 
 // Check reads how each part of an app is doing. It changes nothing.
 func Check(ctx context.Context, client *kube.Client, app registry.App) ([]Part, error) {
@@ -226,11 +240,11 @@ func checkCopy(pod *corev1.Pod, main string) Copy {
 		waiting, ended := step.State.Waiting, step.State.Terminated
 
 		switch {
-		case waiting != nil && slices.Contains(failingReasons, waiting.Reason):
+		case waiting != nil && isFailing(waiting.Reason):
 			return describe(step, Failing, waiting.Reason, step.Name)
 		case ended != nil && ended.ExitCode != 0:
 			return describe(step, Failing, orError(ended.Reason), step.Name)
-		case waiting != nil && slices.Contains(imageReasons, waiting.Reason):
+		case waiting != nil && isImageProblem(waiting.Reason):
 			return describe(mainStatus(pod, main), NoImage, waiting.Reason, "")
 		}
 	}
@@ -250,9 +264,9 @@ func readState(pod *corev1.Pod, status *corev1.ContainerStatus) (State, string) 
 
 	waiting, ended := status.State.Waiting, status.State.Terminated
 	switch {
-	case waiting != nil && slices.Contains(failingReasons, waiting.Reason):
+	case waiting != nil && isFailing(waiting.Reason):
 		return Failing, waiting.Reason
-	case waiting != nil && slices.Contains(imageReasons, waiting.Reason):
+	case waiting != nil && isImageProblem(waiting.Reason):
 		return NoImage, waiting.Reason
 	case status.State.Running != nil && status.Ready:
 		return Running, ""

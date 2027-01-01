@@ -128,3 +128,18 @@ func TestFind(t *testing.T) {
 		})
 	}
 }
+
+// Whatever follows the address in something a person pasted, the app at that address is the one meant.
+func FuzzFindIgnoresThePath(f *testing.F) {
+	for _, seed := range []string{"", "login", "a/b?c=d", "://", "//other.example.com"} {
+		f.Add(seed)
+	}
+	apps := []registry.App{{Name: "gitea", Host: "git.example.com"}, {Name: "n8n", Host: "n8n.example.com"}}
+
+	f.Fuzz(func(t *testing.T, path string) {
+		got, err := registry.Find(apps, "https://Git.example.com/"+path)
+		if err != nil || got.Name != "gitea" {
+			t.Errorf("Find with path %q = %+v, %v, want gitea", path, got, err)
+		}
+	})
+}

@@ -48,7 +48,7 @@ make lint
 | `internal/kube` | The connection to a server |
 | `internal/registry` | The list of installed apps |
 
-Which commands move, and how: [docs/decisions/0001](docs/decisions/0001-move-the-cli-to-go-one-command-at-a-time.md).
+[`AGENTS.md`](AGENTS.md) has the rules for changing it, for people and AI tools alike. The reasons are in [`docs/decisions`](docs/decisions).
 
 ## License
 

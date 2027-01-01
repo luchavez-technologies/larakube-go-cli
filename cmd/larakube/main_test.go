@@ -1,0 +1,106 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rogpeppe/go-internal/testscript"
+)
+
+// Runs the program itself, as a person or a script would. Each file in testdata/script is one story:
+// commands and what they must print, then the answers of a made-up server, one file per API path.
+func TestMain(m *testing.M) {
+	testscript.Main(m, map[string]func(){"larakube": main})
+}
+
+func TestScripts(t *testing.T) {
+	t.Parallel()
+
+	testscript.Run(t, testscript.Params{
+		Dir:                 "testdata/script",
+		RequireExplicitExec: true,
+		RequireUniqueNames:  true,
+		Setup: func(env *testscript.Env) error {
+			server := httptest.NewServer(fakeServer(filepath.Join(env.WorkDir, "server")))
+			env.Defer(server.Close)
+
+			kubeconfig := filepath.Join(env.WorkDir, "kubeconfig")
+			env.Setenv("KUBECONFIG", kubeconfig)
+
+			return os.WriteFile(kubeconfig, fmt.Appendf(nil, `apiVersion: v1
+kind: Config
+current-context: example
+contexts: [{name: example, context: {cluster: example, user: example}}]
+clusters: [{name: example, cluster: {server: %q}}]
+users: [{name: example, user: {}}]
+`, server.URL), 0o600)
+		},
+	})
+}
+
+// fakeServer answers a GET for /api/v1/pods with the file api/v1/pods.json. A path without a file does not
+// exist, and one with a .status file is refused with that code.
+func fakeServer(dir string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := filepath.ToSlash(filepath.Clean(r.URL.Path))[1:]
+
+		var refused int
+		if raw, err := os.ReadFile(filepath.Join(dir, path+".status")); err == nil {
+			_, _ = fmt.Sscan(string(raw), &refused)
+			writeFailure(w, refused)
+
+			return
+		}
+
+		if raw, err := os.ReadFile(filepath.Join(dir, path+".txt")); err == nil {
+			_, _ = w.Write(raw)
+
+			return
+		}
+
+		raw, err := os.ReadFile(filepath.Join(dir, path+".json"))
+		if err != nil || r.Method != http.MethodGet {
+			writeFailure(w, http.StatusNotFound)
+
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(encodeSecret(raw))
+	})
+}
+
+func writeFailure(w http.ResponseWriter, code int) {
+	reason := map[int]string{http.StatusForbidden: "Forbidden", http.StatusUnauthorized: "Unauthorized"}[code]
+	if reason == "" {
+		reason = "NotFound"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": reason, "code": code,
+	})
+}
+
+// encodeSecret lets a story write a Secret in plain text, under stringData, as a real server would accept it.
+func encodeSecret(raw []byte) []byte {
+	var object map[string]any
+	if json.Unmarshal(raw, &object) != nil || object["stringData"] == nil {
+		return raw
+	}
+
+	data := map[string][]byte{}
+	for key, value := range object["stringData"].(map[string]any) {
+		data[key] = fmt.Append(nil, value)
+	}
+	delete(object, "stringData")
+	object["data"] = data
+	encoded, _ := json.Marshal(object)
+
+	return encoded
+}

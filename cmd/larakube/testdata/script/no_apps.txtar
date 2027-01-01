@@ -1,0 +1,7 @@
+# A server without a list has no apps. That is a message, not data
+exec larakube app list
+! stdout .
+stderr 'No apps are installed on this server.'
+
+exec larakube app list -o json
+stdout '^\[\]$'
