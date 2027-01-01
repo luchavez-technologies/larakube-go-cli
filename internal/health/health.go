@@ -3,11 +3,8 @@ package health
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -16,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/kube"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
 )
 
@@ -35,6 +33,8 @@ const (
 type Part struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
+	// Role is web, worker or scheduler, or empty when the name doesn't tell.
+	Role string `json:"role,omitempty"`
 	// Missing means the install made this part and the server no longer has it.
 	Missing       bool   `json:"missing,omitempty"`
 	Wanted        int32  `json:"wanted"`
@@ -63,8 +63,6 @@ type End struct {
 	At       *time.Time `json:"at,omitempty"`
 }
 
-type part struct{ namespace, name string }
-
 // Kubernetes' own words for why a container is waiting, grouped by what they mean.
 
 func isFailing(reason string) bool {
@@ -87,106 +85,35 @@ func isImageProblem(reason string) bool {
 
 // Check reads how each part of an app is doing. It changes nothing.
 func Check(ctx context.Context, client *kube.Client, app registry.App) ([]Part, error) {
-	found, err := findParts(ctx, client, app)
+	found, err := parts.Of(ctx, client, app)
 	if err != nil {
 		return nil, err
 	}
 
-	parts := make([]Part, 0, len(found))
-	for _, p := range found {
+	checkedParts := make([]Part, 0, len(found))
+	for i, p := range found {
 		checked, err := checkPart(ctx, client, p)
 		if err != nil {
 			return nil, err
 		}
-		parts = append(parts, checked)
+		checked.Role = parts.Role(i, p.ShortName(app))
+		checkedParts = append(checkedParts, checked)
 	}
 
-	return parts, nil
+	return checkedParts, nil
 }
 
-// findParts names an app's Deployments: those its install recorded, else those that follow the naming rule.
-func findParts(ctx context.Context, client *kube.Client, app registry.App) ([]part, error) {
-	if app.Namespace == "" {
-		return nil, fmt.Errorf("%s has no namespace recorded, so its parts can't be found", app.Label())
-	}
+func checkPart(ctx context.Context, client *kube.Client, p parts.Part) (Part, error) {
+	result := Part{Name: p.Name, Namespace: p.Namespace, Copies: []Copy{}}
 
-	recorded, err := recordedParts(ctx, client, app)
-	if err != nil || len(recorded) > 0 {
-		return recorded, err
-	}
-
-	deployments, err := client.AppsV1().Deployments(app.Namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("list the app's parts: %w", err)
-	}
-
-	var named []part
-	for _, deployment := range deployments.Items {
-		if deployment.Name == app.Name || app.Instance != "" && strings.HasSuffix(deployment.Name, "-"+app.Instance) {
-			named = append(named, part{app.Namespace, deployment.Name})
-		}
-	}
-	if len(named) == 0 {
-		return nil, fmt.Errorf("the parts of %s could not be found", app.Label())
-	}
-
-	return named, nil
-}
-
-func recordedParts(ctx context.Context, client *kube.Client, app registry.App) ([]part, error) {
-	if app.Record == "" {
-		return nil, nil
-	}
-
-	record, err := client.CoreV1().ConfigMaps(app.Namespace).Get(ctx, app.Record, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read what the app's install created: %w", err)
-	}
-
-	var meta struct {
-		Applied []struct {
-			Kind      string `json:"kind"`
-			Name      string `json:"name"`
-			Namespace string `json:"namespace"`
-		} `json:"appliedResources"`
-	}
-	if raw := record.Data["meta.json"]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &meta); err != nil {
-			return nil, fmt.Errorf("decode what the app's install created: %w", err)
-		}
-	}
-
-	var parts []part
-	for _, resource := range meta.Applied {
-		if resource.Kind != "Deployment" || resource.Name == "" {
-			continue
-		}
-		found := part{resource.Namespace, resource.Name}
-		if found.namespace == "" {
-			found.namespace = app.Namespace
-		}
-		if !slices.Contains(parts, found) {
-			parts = append(parts, found)
-		}
-	}
-
-	return parts, nil
-}
-
-func checkPart(ctx context.Context, client *kube.Client, p part) (Part, error) {
-	result := Part{Name: p.name, Namespace: p.namespace, Copies: []Copy{}}
-
-	deployment, err := client.AppsV1().Deployments(p.namespace).Get(ctx, p.name, metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments(p.Namespace).Get(ctx, p.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		result.Missing = true
 
 		return result, nil
 	}
 	if err != nil {
-		return Part{}, fmt.Errorf("read %s: %w", p.name, err)
+		return Part{}, fmt.Errorf("read %s: %w", p.Name, err)
 	}
 
 	result.Wanted = 1
@@ -209,15 +136,15 @@ func checkPart(ctx context.Context, client *kube.Client, p part) (Part, error) {
 	}
 
 	if deployment.Spec.Selector == nil {
-		return Part{}, errors.New(p.name + " doesn't say which pods are its own")
+		return Part{}, errors.New(p.Name + " doesn't say which pods are its own")
 	}
 	selector := metav1.FormatLabelSelector(deployment.Spec.Selector)
-	pods, err := client.CoreV1().Pods(p.namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	pods, err := client.CoreV1().Pods(p.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return Part{}, fmt.Errorf("list the copies of %s: %w", p.name, err)
+		return Part{}, fmt.Errorf("list the copies of %s: %w", p.Name, err)
 	}
 
-	used := memoryInUse(ctx, client, p.namespace, selector)
+	used := memoryInUse(ctx, client, p.Namespace, selector)
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		if pod.DeletionTimestamp != nil {

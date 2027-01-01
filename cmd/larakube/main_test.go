@@ -57,7 +57,8 @@ func fakeServer(dir string) http.Handler {
 			return
 		}
 
-		if raw, err := os.ReadFile(filepath.Join(dir, path+".txt")); err == nil {
+		// Logs are plain text, one file per container: pods/web-1/log-app.txt.
+		if raw, err := os.ReadFile(filepath.Join(dir, path+"-"+filepath.Base(r.URL.Query().Get("container"))+".txt")); err == nil {
 			_, _ = w.Write(raw)
 
 			return

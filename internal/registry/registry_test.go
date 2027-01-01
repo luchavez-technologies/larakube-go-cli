@@ -55,7 +55,7 @@ func TestList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := registry.List(t.Context(), fake.NewClientset(tt.objects...))
+			got, err := registry.List(t.Context(), fake.NewClientset(tt.objects...), "")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("List() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -84,7 +84,7 @@ func TestListTellsRefusedAccessFromNoApps(t *testing.T) {
 				return true, nil, refusal
 			})
 
-			if _, err := registry.List(t.Context(), client); !errors.Is(err, registry.ErrAccessRefused) {
+			if _, err := registry.List(t.Context(), client, ""); !errors.Is(err, registry.ErrAccessRefused) {
 				t.Errorf("List() error = %v, want %v", err, registry.ErrAccessRefused)
 			}
 		})

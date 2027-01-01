@@ -23,5 +23,10 @@ archives:
 checksum:
   name_template: checksums.txt
 
+changelog:
+  use: github
+  filters:
+    include: ["^feat", "^fix", "^perf"]
+
 release:
-  draft: true
+  prerelease: auto

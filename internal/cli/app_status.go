@@ -1,11 +1,8 @@
 package cli
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +14,7 @@ import (
 	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
 )
 
-func newAppStatusCommand(client clientFunc, ask askFunc) *cobra.Command {
+func newAppStatusCommand(app appFunc) *cobra.Command {
 	var output string
 
 	cmd := &cobra.Command{
@@ -29,23 +26,12 @@ func newAppStatusCommand(client clientFunc, ask askFunc) *cobra.Command {
 			if err := checkOutput(output); err != nil {
 				return err
 			}
-			if len(args) == 0 && ask == nil {
-				return errors.New("say which app: larakube app status <address>")
-			}
 
-			server, err := client(cmd.Context())
+			server, chosen, err := app(cmd, args)
 			if err != nil {
 				return err
 			}
-			apps, err := registry.List(cmd.Context(), server)
-			if err != nil {
-				return err
-			}
-			app, err := chooseApp(cmd.Context(), apps, args, ask)
-			if err != nil {
-				return err
-			}
-			parts, err := health.Check(cmd.Context(), server, app)
+			parts, err := health.Check(cmd.Context(), server, chosen)
 			if err != nil {
 				return err
 			}
@@ -55,41 +41,17 @@ func newAppStatusCommand(client clientFunc, ask askFunc) *cobra.Command {
 					App   string        `json:"app"`
 					Host  string        `json:"host"`
 					Parts []health.Part `json:"parts"`
-				}{app.Name, app.Host, parts})
+				}{chosen.Name, chosen.Host, parts})
 			}
 
-			heading := fmt.Sprintf("Server: %s\nApp:    %s", server.Server, app.Label())
+			heading := fmt.Sprintf("Server: %s\nApp:    %s", server.Server, chosen.Label())
 
-			return writeStatusTable(cmd.OutOrStdout(), heading, app, parts, time.Now())
+			return writeStatusTable(cmd.OutOrStdout(), heading, chosen, parts, time.Now())
 		},
 	}
 	addOutputFlag(cmd, &output)
 
 	return cmd
-}
-
-// chooseApp finds the app named in args, or asks for one.
-func chooseApp(ctx context.Context, apps []registry.App, args []string, ask askFunc) (registry.App, error) {
-	if len(args) > 0 {
-		return registry.Find(apps, args[0])
-	}
-	if len(apps) == 0 {
-		return registry.App{}, errors.New("no apps are installed on this server")
-	}
-
-	labels := make([]string, len(apps))
-	for i, app := range apps {
-		labels[i] = app.Label()
-		if slices.Contains(labels[:i], labels[i]) {
-			labels[i] += " (" + app.Instance + ")"
-		}
-	}
-	label, err := ask(ctx, "Which app?", labels, "")
-	if err != nil {
-		return registry.App{}, err
-	}
-
-	return apps[slices.Index(labels, label)], nil
 }
 
 func writeStatusTable(w io.Writer, heading string, app registry.App, parts []health.Part, now time.Time) error {

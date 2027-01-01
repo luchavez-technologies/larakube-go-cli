@@ -82,7 +82,8 @@ func normalize(address string) string {
 }
 
 // List returns the installed apps, ordered by name and then address. A server without a list has no apps.
-func List(ctx context.Context, client kubernetes.Interface) ([]App, error) {
+// With a namespace it leaves out every app outside it, so a renter's request can't reach another renter's app.
+func List(ctx context.Context, client kubernetes.Interface, namespace string) ([]App, error) {
 	secret, err := client.CoreV1().Secrets(Namespace).Get(ctx, ObjectName, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
@@ -101,6 +102,10 @@ func List(ctx context.Context, client kubernetes.Interface) ([]App, error) {
 	apps := []App{}
 	if err := json.Unmarshal(raw, &apps); err != nil {
 		return nil, fmt.Errorf("decode the list of apps: %w", err)
+	}
+
+	if namespace != "" {
+		apps = slices.DeleteFunc(apps, func(app App) bool { return app.Namespace != namespace })
 	}
 
 	sort.SliceStable(apps, func(i, j int) bool {

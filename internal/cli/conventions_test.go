@@ -55,5 +55,5 @@ func walk(cmd *cobra.Command, visit func(*cobra.Command)) {
 }
 
 func readsData(cmd *cobra.Command) bool {
-	return cmd.Name() == "list" || cmd.Name() == "status"
+	return cmd.Name() == "list" || cmd.Name() == "status" || cmd.Name() == "limits"
 }

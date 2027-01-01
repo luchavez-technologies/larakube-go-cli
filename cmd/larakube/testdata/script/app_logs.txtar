@@ -1,0 +1,42 @@
+# What the app printed, without its passwords
+exec larakube app logs blog.example.com
+cmp stdout printed.txt
+! stderr .
+
+exec larakube app logs blog.example.com --show-secrets
+stdout 'hunter2'
+
+! exec larakube app logs blog.example.com --previous
+! stdout .
+stderr 'web has not restarted, so there is no earlier run to read'
+
+! exec larakube app logs blog.example.com --part queue
+stderr 'blog.example.com has no part "queue". Its parts: web, worker'
+
+! exec larakube app logs blog.example.com --tail 0
+stderr '--tail is a number from 1 to 2000'
+
+-- printed.txt --
+Nothing to migrate
+Ready
+Admin password: ••••••
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"blog\",\"instance\":\"blog-example-com\",\"host\":\"blog.example.com\",\"namespace\":\"larakube-guest-mine\",\"spec_configmap\":\"record\"}]"
+}}
+-- server/api/v1/namespaces/larakube-guest-mine/configmaps/record.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {
+  "meta.json": "{\"appliedResources\":[{\"kind\":\"Deployment\",\"name\":\"web-blog-example-com\"},{\"kind\":\"Deployment\",\"name\":\"worker-blog-example-com\"}]}"
+}}
+-- server/apis/apps/v1/namespaces/larakube-guest-mine/deployments/web-blog-example-com.json --
+{"kind": "Deployment", "apiVersion": "apps/v1", "metadata": {"name": "web-blog-example-com"}, "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+  "template": {"spec": {"containers": [{"name": "web", "resources": {"limits": {"memory": "256Mi"}}}]}}}, "status": {"readyReplicas": 1}}
+-- server/api/v1/namespaces/larakube-guest-mine/pods.json --
+{"kind": "PodList", "apiVersion": "v1", "items": [{"metadata": {"name": "web-1", "namespace": "larakube-guest-mine"}, "status": {
+  "initContainerStatuses": [{"name": "migrate", "state": {"terminated": {"exitCode": 0}}}],
+  "containerStatuses": [{"name": "web", "ready": true, "state": {"running": {}}}]}}]}
+-- server/api/v1/namespaces/larakube-guest-mine/pods/web-1/log-migrate.txt --
+Nothing to migrate
+-- server/api/v1/namespaces/larakube-guest-mine/pods/web-1/log-web.txt --
+Ready
+Admin password: hunter2

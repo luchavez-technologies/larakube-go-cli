@@ -4,6 +4,16 @@ The LaraKube CLI, moving to Go one command at a time.
 
 It is at an early stage. Use the [released LaraKube CLI](https://github.com/luchavez-technologies/larakube-cli) for everyday work.
 
+## Install
+
+Download the file for your computer from [Releases](https://github.com/luchavez-technologies/larakube-go-cli/releases), check it against `checksums.txt`, and unpack it. With Go installed:
+
+```sh
+go install github.com/luchavez-technologies/larakube-go-cli/cmd/larakube@latest
+```
+
+Both programs are called `larakube`, so keep this one outside your `PATH` if you also use the released LaraKube CLI.
+
 ## Commands
 
 ```console
@@ -26,9 +36,21 @@ $ larakube app status git.example.com
 ╰────────┴─────────┴───────┴──────────┴───────────────┴────────────────────────────────╯
 ```
 
-With several servers in your kubeconfig, it asks which one to use. `app status` without an address asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
+```console
+$ larakube app limits git.example.com
+╭────────────┬───────────────┬────────────────────┬─────────╮
+│ Part       │ Memory        │ Processor          │ Set by  │
+├────────────┼───────────────┼────────────────────┼─────────┤
+│ web/gitea  │ 121 of 352 MB │ 0.01 of 0.5 cores  │ The app │
+│ worker/app │ 96 of 256 MB  │ 0.002 of 0.5 cores │ You     │
+╰────────────┴───────────────┴────────────────────┴─────────╯
+```
 
-`--context` and `--kubeconfig` work as they do in `kubectl`. `--output json` prints data for scripts.
+`larakube app logs git.example.com` prints the newest lines of the app. `--part worker` picks another part, and `--previous` reads the run before the last restart. Values on lines that name a password, token or key are hidden.
+
+With several servers in your kubeconfig, it asks which one to use. A command about one app, without an address, asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
+
+`--context` and `--kubeconfig` work as they do in `kubectl`. `--namespace` keeps a command to the apps in one namespace. `--output json` prints data for scripts.
 
 ## Development
 
@@ -46,6 +68,10 @@ make lint
 | `internal/cli` | Commands: flags, arguments and output |
 | `internal/health` | How the parts of an app are doing |
 | `internal/kube` | The connection to a server |
+| `internal/limits` | How much an app may use |
+| `internal/logs` | What an app printed |
+| `internal/parts` | What an app is made of |
+| `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
 
 [`AGENTS.md`](AGENTS.md) has the rules for changing it, for people and AI tools alike. The reasons are in [`docs/decisions`](docs/decisions).
