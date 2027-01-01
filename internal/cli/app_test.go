@@ -9,8 +9,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	metricsfake "k8s.io/metrics/pkg/client/clientset/versioned/fake"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/kube"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
@@ -20,7 +21,7 @@ func run(t *testing.T, client clientFunc, args ...string) (stdout, stderr string
 	t.Helper()
 
 	var out, errOut bytes.Buffer
-	root := newRootCommand(&kube.Options{}, client)
+	root := newRootCommand(&kube.Options{}, client, nil)
 	root.SetArgs(args)
 	root.SetOut(&out)
 	root.SetErr(&errOut)
@@ -29,16 +30,18 @@ func run(t *testing.T, client clientFunc, args ...string) (stdout, stderr string
 	return out.String(), errOut.String(), err
 }
 
-func serverWith(list string) clientFunc {
-	return func(context.Context) (kubernetes.Interface, error) {
-		return fake.NewClientset(&corev1.Secret{
+func serverWith(list string, objects ...runtime.Object) clientFunc {
+	return func(context.Context) (*kube.Client, error) {
+		objects = append(objects, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Namespace: registry.Namespace, Name: registry.ObjectName},
 			Data:       map[string][]byte{"registry.json": []byte(list)},
-		}), nil
+		})
+
+		return &kube.Client{Interface: fake.NewClientset(objects...), Metrics: metricsfake.NewSimpleClientset(), Server: "example"}, nil
 	}
 }
 
-func noServer(context.Context) (kubernetes.Interface, error) {
+func noServer(context.Context) (*kube.Client, error) {
 	return nil, errors.New("no server")
 }
 

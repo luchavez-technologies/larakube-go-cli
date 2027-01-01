@@ -90,3 +90,41 @@ func TestListTellsRefusedAccessFromNoApps(t *testing.T) {
 		})
 	}
 }
+
+func TestFind(t *testing.T) {
+	t.Parallel()
+
+	apps := []registry.App{
+		{Name: "gitea", Host: "git.example.com", Aliases: []string{"code.example.com"}},
+		{Name: "n8n", Host: "a.example.com"},
+		{Name: "n8n", Host: "b.example.com"},
+		{Name: "external-dns"},
+	}
+	tests := map[string]struct {
+		wanted string
+		want   string
+	}{
+		"its address":                 {"git.example.com", "git.example.com"},
+		"another address of it":       {"code.example.com", "git.example.com"},
+		"a pasted link":               {"https://Git.example.com/login", "git.example.com"},
+		"its name":                    {"gitea", "git.example.com"},
+		"the name of one without any": {"external-dns", "external-dns"},
+		"a name that two apps have":   {"n8n", ""},
+		"an unknown one":              {"nope.example.com", ""},
+		"nothing":                     {"", ""},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := registry.Find(apps, tt.wanted)
+			if (err != nil) != (tt.want == "") {
+				t.Fatalf("Find() error = %v", err)
+			}
+			if err == nil && got.Label() != tt.want {
+				t.Errorf("Find() = %q, want %q", got.Label(), tt.want)
+			}
+		})
+	}
+}

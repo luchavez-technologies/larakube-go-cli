@@ -16,7 +16,17 @@ $ larakube app list
 ╰───────┴─────────────────┴─────────┴────────────────╯
 ```
 
-With several servers in your kubeconfig, it asks which one to use. A script is never asked: it gets the server in use now, and plain columns instead of a table.
+```console
+$ larakube app status git.example.com
+╭────────┬─────────┬───────┬──────────┬───────────────┬────────────────────────────────╮
+│ Part   │ Status  │ Ready │ Restarts │ Memory        │ Last stop                      │
+├────────┼─────────┼───────┼──────────┼───────────────┼────────────────────────────────┤
+│ web    │ Running │ 1/1   │ 0        │ 121 of 352 MB │ -                              │
+│ worker │ Running │ 1/1   │ 2        │ 96 of 256 MB  │ OOMKilled, exit 137, 3h12m ago │
+╰────────┴─────────┴───────┴──────────┴───────────────┴────────────────────────────────╯
+```
+
+With several servers in your kubeconfig, it asks which one to use. `app status` without an address asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
 
 `--context` and `--kubeconfig` work as they do in `kubectl`. `--output json` prints data for scripts.
 
@@ -34,6 +44,7 @@ make lint
 |---|---|
 | `cmd/larakube` | The program's entry point |
 | `internal/cli` | Commands: flags, arguments and output |
+| `internal/health` | How the parts of an app are doing |
 | `internal/kube` | The connection to a server |
 | `internal/registry` | The list of installed apps |
 

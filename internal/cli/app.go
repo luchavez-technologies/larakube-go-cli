@@ -15,12 +15,12 @@ const (
 	outputJSON  = "json"
 )
 
-func newAppCommand(client clientFunc) *cobra.Command {
+func newAppCommand(client clientFunc, ask askFunc) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "app",
 		Short: "Manage installed apps",
 	}
-	cmd.AddCommand(newAppListCommand(client))
+	cmd.AddCommand(newAppListCommand(client), newAppStatusCommand(client, ask))
 
 	return cmd
 }
@@ -35,16 +35,16 @@ func newAppListCommand(client clientFunc) *cobra.Command {
 		Example: "  larakube app list\n  larakube app list --context my-server --output json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if output != outputTable && output != outputJSON {
-				return fmt.Errorf("unknown output %q: use %s or %s", output, outputTable, outputJSON)
+			if err := checkOutput(output); err != nil {
+				return err
 			}
 
-			clientset, err := client(cmd.Context())
+			server, err := client(cmd.Context())
 			if err != nil {
 				return err
 			}
 
-			apps, err := registry.List(cmd.Context(), clientset)
+			apps, err := registry.List(cmd.Context(), server)
 			if err != nil {
 				return err
 			}
@@ -58,24 +58,36 @@ func newAppListCommand(client clientFunc) *cobra.Command {
 				return err
 			}
 
-			return writeAppTable(cmd.OutOrStdout(), apps)
+			return writeAppTable(cmd.OutOrStdout(), server.Server, apps)
 		},
 	}
-	cmd.Flags().StringVarP(&output, "output", "o", outputTable, "output format: table or json")
-	cobra.CheckErr(cmd.RegisterFlagCompletionFunc("output", cobra.FixedCompletions(
-		[]cobra.Completion{outputTable, outputJSON}, cobra.ShellCompDirectiveNoFileComp,
-	)))
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }
 
-func writeAppTable(w io.Writer, apps []registry.App) error {
+func writeAppTable(w io.Writer, server string, apps []registry.App) error {
 	rows := make([][]string, 0, len(apps))
 	for _, app := range apps {
 		rows = append(rows, []string{app.Name, orDash(app.Host), orDash(app.Version), orDash(app.Namespace)})
 	}
 
-	return writeTable(w, []string{"App", "Address", "Version", "Namespace"}, rows)
+	return writeTable(w, "Server: "+server, []string{"App", "Address", "Version", "Namespace"}, rows)
+}
+
+func addOutputFlag(cmd *cobra.Command, output *string) {
+	cmd.Flags().StringVarP(output, "output", "o", outputTable, "output format: table or json")
+	cobra.CheckErr(cmd.RegisterFlagCompletionFunc("output", cobra.FixedCompletions(
+		[]cobra.Completion{outputTable, outputJSON}, cobra.ShellCompDirectiveNoFileComp,
+	)))
+}
+
+func checkOutput(output string) error {
+	if output != outputTable && output != outputJSON {
+		return fmt.Errorf("unknown output %q: use %s or %s", output, outputTable, outputJSON)
+	}
+
+	return nil
 }
 
 func writeJSON(w io.Writer, value any) error {

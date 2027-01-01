@@ -9,7 +9,6 @@ import (
 
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/kube"
 )
@@ -22,20 +21,21 @@ const (
 )
 
 // clientFunc opens the connection only when a command needs it, so help and version work without a server.
-type clientFunc func(ctx context.Context) (kubernetes.Interface, error)
+type clientFunc func(ctx context.Context) (*kube.Client, error)
 
 // Execute runs larakube and returns its exit code.
 func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var opts kube.Options
 
-	root := newRootCommand(&opts, func(ctx context.Context) (kubernetes.Interface, error) {
-		chosen, err := chooseServer(ctx, opts, asker(stdin, stderr))
+	ask := asker(stdin, stderr)
+	root := newRootCommand(&opts, func(ctx context.Context) (*kube.Client, error) {
+		chosen, err := chooseServer(ctx, opts, ask)
 		if err != nil {
 			return nil, err
 		}
 
 		return kube.NewClient(chosen)
-	})
+	}, ask)
 	root.SetArgs(args)
 	root.SetIn(stdin)
 	root.SetOut(stdout)
@@ -56,7 +56,7 @@ func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 }
 
-func newRootCommand(opts *kube.Options, client clientFunc) *cobra.Command {
+func newRootCommand(opts *kube.Options, client clientFunc, ask askFunc) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "larakube",
 		Short:         "Manage apps on your own Kubernetes servers",
@@ -75,7 +75,7 @@ func newRootCommand(opts *kube.Options, client clientFunc) *cobra.Command {
 
 		return names, cobra.ShellCompDirectiveNoFileComp
 	}))
-	root.AddCommand(newAppCommand(client))
+	root.AddCommand(newAppCommand(client, ask))
 
 	return root
 }

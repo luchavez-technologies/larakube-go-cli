@@ -13,9 +13,10 @@ import (
 )
 
 // writeTable draws a bordered table for a person at a terminal, and plain columns for a script or a file.
-func writeTable(w io.Writer, headers []string, rows [][]string) error {
+// The heading above it is for the person alone.
+func writeTable(w io.Writer, heading string, headers []string, rows [][]string) error {
 	if width, ok := terminalWidth(w); ok {
-		_, err := lipgloss.Fprintln(w, drawTable(width, headers, rows))
+		_, err := lipgloss.Fprintln(w, heading+"\n"+drawTable(width, headers, rows))
 
 		return err
 	}
