@@ -1,0 +1,92 @@
+package registry_test
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
+)
+
+func secret(data map[string][]byte) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: registry.Namespace, Name: registry.ObjectName},
+		Data:       data,
+	}
+}
+
+func TestList(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		objects []runtime.Object
+		want    []registry.App
+		wantErr bool
+	}{
+		"no list on the server": {want: []registry.App{}},
+		"an empty list":         {objects: []runtime.Object{secret(nil)}, want: []registry.App{}},
+		"ordered by name, then address": {
+			objects: []runtime.Object{secret(map[string][]byte{"registry.json": []byte(`[
+				{"tool":"n8n","instance":"b","host":"b.example.com"},
+				{"tool":"n8n","instance":"a","host":"a.example.com","aliases":["old.example.com"]},
+				{"tool":"gitea","instance":"git","host":"git.example.com","namespace":"larakube-gitea","app_version":"1.2.3","source":"data"}
+			]`)})},
+			want: []registry.App{
+				{Name: "gitea", Instance: "git", Host: "git.example.com", Namespace: "larakube-gitea", Version: "1.2.3"},
+				{Name: "n8n", Instance: "a", Host: "a.example.com", Aliases: []string{"old.example.com"}},
+				{Name: "n8n", Instance: "b", Host: "b.example.com"},
+			},
+		},
+		"a damaged list is an error, not an empty one": {
+			objects: []runtime.Object{secret(map[string][]byte{"registry.json": []byte(`[{`)})},
+			wantErr: true,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := registry.List(t.Context(), fake.NewClientset(tt.objects...))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("List() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("List() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestListTellsRefusedAccessFromNoApps(t *testing.T) {
+	t.Parallel()
+
+	resource := schema.GroupResource{Resource: "secrets"}
+	tests := map[string]error{
+		"unauthorized": apierrors.NewUnauthorized("expired"),
+		"forbidden":    apierrors.NewForbidden(resource, registry.ObjectName, errors.New("not allowed")),
+	}
+
+	for name, refusal := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			client := fake.NewClientset()
+			client.PrependReactor("get", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, refusal
+			})
+
+			if _, err := registry.List(t.Context(), client); !errors.Is(err, registry.ErrAccessRefused) {
+				t.Errorf("List() error = %v, want %v", err, registry.ErrAccessRefused)
+			}
+		})
+	}
+}
