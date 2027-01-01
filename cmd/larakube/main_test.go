@@ -44,7 +44,8 @@ users: [{name: example, user: {}}]
 }
 
 // fakeServer answers a GET for /api/v1/pods with the file api/v1/pods.json. A path without a file does not
-// exist, and one with a .status file is refused with that code.
+// exist, and one with a .status file is refused with that code. A PATCH is taken and changes nothing: what a
+// command sends is tested where it is made.
 func fakeServer(dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := filepath.ToSlash(filepath.Clean(r.URL.Path))[1:]
@@ -65,7 +66,7 @@ func fakeServer(dir string) http.Handler {
 		}
 
 		raw, err := os.ReadFile(filepath.Join(dir, path+".json"))
-		if err != nil || r.Method != http.MethodGet {
+		if err != nil || r.Method != http.MethodGet && r.Method != http.MethodPatch {
 			writeFailure(w, http.StatusNotFound)
 
 			return

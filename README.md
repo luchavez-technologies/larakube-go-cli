@@ -48,6 +48,8 @@ $ larakube app limits git.example.com
 
 `larakube app logs git.example.com` prints the newest lines of the app. `--part worker` picks another part, and `--previous` reads the run before the last restart. Values on lines that name a password, token or key are hidden.
 
+`larakube app restart git.example.com` gives each part new copies, one part at a time, and waits until they are ready. `larakube app pause` stops the app and its scheduled jobs to free memory, and `larakube app resume` brings them back as they were. None of them touches the app's data.
+
 With several servers in your kubeconfig, it asks which one to use. A command about one app, without an address, asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
 
 `--context` and `--kubeconfig` work as they do in `kubectl`. `--namespace` keeps a command to the apps in one namespace. `--output json` prints data for scripts.
@@ -68,6 +70,7 @@ make lint
 | `internal/cli` | Commands: flags, arguments and output |
 | `internal/health` | How the parts of an app are doing |
 | `internal/kube` | The connection to a server |
+| `internal/lifecycle` | Pausing, resuming and restarting an app |
 | `internal/limits` | How much an app may use |
 | `internal/logs` | What an app printed |
 | `internal/parts` | What an app is made of |

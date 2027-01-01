@@ -1,0 +1,49 @@
+# Pausing takes people's app away, so a script has to say that it means it
+! exec larakube app pause blog.example.com
+! stdout .
+stderr 'pausing stops blog.example.com until it is resumed: add --yes to do it'
+
+# What happened is data, what is happening goes to stderr
+exec larakube app pause blog.example.com --yes
+cmp stdout paused.txt
+stderr 'Pausing web-blog-example-com'
+
+exec larakube app resume blog.example.com
+stdout 'web +Unchanged'
+! stderr .
+
+exec larakube app restart blog.example.com --output json
+stdout '"host": "blog.example.com"'
+stdout '"change": "restarted"'
+
+# One part that fails is a failure, and the others are still reported
+! exec larakube app restart shop.example.com --output json
+stdout '"change": "restarted"'
+stdout '"reason": "it is no longer on the server"'
+stderr 'Error: these parts did not restart: worker-shop-example-com \(it is no longer on the server\)'
+
+# A renter's request never reaches another renter's app
+! exec larakube app restart blog.example.com --namespace larakube-guest-theirs
+stderr 'no app is installed at "blog.example.com"'
+
+-- paused.txt --
+PART   RESULT   REASON
+web    Paused   -
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"blog\",\"instance\":\"blog-example-com\",\"host\":\"blog.example.com\",\"namespace\":\"blog\",\"spec_configmap\":\"record\"},{\"tool\":\"shop\",\"instance\":\"shop-example-com\",\"host\":\"shop.example.com\",\"namespace\":\"shop\",\"spec_configmap\":\"record\"}]"
+}}
+-- server/api/v1/namespaces/blog/configmaps/record.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {
+  "meta.json": "{\"appliedResources\":[{\"kind\":\"Deployment\",\"name\":\"web-blog-example-com\"}]}"
+}}
+-- server/apis/apps/v1/namespaces/blog/deployments/web-blog-example-com.json --
+{"kind": "Deployment", "apiVersion": "apps/v1", "metadata": {"name": "web-blog-example-com"}, "spec": {"replicas": 1},
+  "status": {"replicas": 1, "updatedReplicas": 1, "availableReplicas": 1}}
+-- server/api/v1/namespaces/shop/configmaps/record.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {
+  "meta.json": "{\"appliedResources\":[{\"kind\":\"Deployment\",\"name\":\"web-shop-example-com\"},{\"kind\":\"Deployment\",\"name\":\"worker-shop-example-com\"}]}"
+}}
+-- server/apis/apps/v1/namespaces/shop/deployments/web-shop-example-com.json --
+{"kind": "Deployment", "apiVersion": "apps/v1", "metadata": {"name": "web-shop-example-com"}, "spec": {"replicas": 1},
+  "status": {"replicas": 1, "updatedReplicas": 1, "availableReplicas": 1}}

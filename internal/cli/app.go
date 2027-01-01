@@ -47,7 +47,10 @@ func newAppCommand(client clientFunc, ask askFunc) *cobra.Command {
 
 		return server, chosen, err
 	}
-	cmd.AddCommand(newAppListCommand(client, &namespace), newAppStatusCommand(app), newAppLogsCommand(app), newAppLimitsCommand(app))
+	cmd.AddCommand(
+		newAppListCommand(client, &namespace), newAppStatusCommand(app), newAppLogsCommand(app), newAppLimitsCommand(app),
+		newAppPauseCommand(app, ask), newAppResumeCommand(app), newAppRestartCommand(app),
+	)
 
 	return cmd
 }

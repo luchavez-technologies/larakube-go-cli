@@ -2,6 +2,7 @@ package cli
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,5 +56,5 @@ func walk(cmd *cobra.Command, visit func(*cobra.Command)) {
 }
 
 func readsData(cmd *cobra.Command) bool {
-	return cmd.Name() == "list" || cmd.Name() == "status" || cmd.Name() == "limits"
+	return slices.Contains([]string{"list", "status", "limits", "pause", "resume", "restart"}, cmd.Name())
 }

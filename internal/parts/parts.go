@@ -22,6 +22,7 @@ const RentedSpace = "larakube-guest-"
 const (
 	Deployment  = "Deployment"
 	StatefulSet = "StatefulSet"
+	CronJob     = "CronJob"
 )
 
 // Part is one workload of an app.
@@ -93,7 +94,7 @@ func All(ctx context.Context, client kubernetes.Interface, app registry.App) ([]
 	if err != nil {
 		return nil, err
 	}
-	if known := record.parts(app); len(known) > 0 {
+	if known := record.parts(app, Deployment, StatefulSet); len(known) > 0 {
 		return known, nil
 	}
 
@@ -166,10 +167,21 @@ func ReadRecord(ctx context.Context, client kubernetes.Interface, app registry.A
 	return record, nil
 }
 
-func (r Record) parts(app registry.App) []Part {
+// Schedules names the jobs an app's install set to run at certain times. Only recorded ones count: another
+// app in the same namespace can have its own.
+func Schedules(ctx context.Context, client kubernetes.Interface, app registry.App) ([]Part, error) {
+	record, err := ReadRecord(ctx, client, app)
+	if err != nil {
+		return nil, err
+	}
+
+	return record.parts(app, CronJob), nil
+}
+
+func (r Record) parts(app registry.App, kinds ...string) []Part {
 	var found []Part
 	for _, resource := range r.Applied {
-		if resource.Kind != Deployment && resource.Kind != StatefulSet || resource.Name == "" {
+		if !slices.Contains(kinds, resource.Kind) || resource.Name == "" {
 			continue
 		}
 		one := Part{resource.Kind, resource.Namespace, resource.Name}
