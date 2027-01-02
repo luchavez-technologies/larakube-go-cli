@@ -78,6 +78,14 @@ func (s Server) Run(ctx context.Context, spec *appspec.Spec, wanted render.Insta
 	if err := s.prepare(ctx, spec, wanted, namespace); err != nil {
 		return app, err
 	}
+	if wanted.Bindings, err = s.keepOutsideLogins(ctx, spec, wanted, namespace); err != nil {
+		return app, err
+	}
+	if wanted.Guest != "" && spec.Requires[browserKey] != nil {
+		if wanted.Bindings, err = s.ownBrowser(ctx, spec, wanted, namespace); err != nil {
+			return app, err
+		}
+	}
 	shared := commons.Server{Client: s.Client, Objects: s.Objects, Exec: s.Exec, Local: wanted.Local}
 	wanted.Bindings, err = shared.Allocate(ctx, commons.Request{
 		Spec: spec, Namespace: namespace, Instance: wanted.Instance, Inputs: answers(spec, wanted), Bindings: wanted.Bindings, New: before == nil && !wanted.Local,
@@ -113,13 +121,6 @@ func possible(spec *appspec.Spec, wanted render.Install) error {
 		reason = "it needs sign-in before it starts"
 	case len(spec.NeedsApps()) > 0:
 		reason = "it needs another app"
-	case wanted.Guest != "" && spec.Requires["headless_chrome"] != nil:
-		reason = "it needs a browser of its own in a rented space"
-	}
-	for name, binding := range wanted.Bindings {
-		if appspec.String(binding, "source") == "external" {
-			reason = "its " + name + " is on another server"
-		}
 	}
 	if reason != "" {
 		return fmt.Errorf("%w: %s", ErrNotYet, reason)

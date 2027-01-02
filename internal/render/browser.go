@@ -1,5 +1,7 @@
 package render
 
+import "github.com/luchavez-technologies/larakube-go-cli/internal/appspec"
+
 const (
 	browserImage = "docker.io/chromedp/headless-shell:160.0.8195.45"
 	browserPort  = int64(9222)
@@ -44,12 +46,20 @@ func (r *renderer) browser() []Object {
 				},
 			},
 		},
-		{
-			"apiVersion": "v1", "kind": "Service", "metadata": r.metadata(name),
-			"spec": map[string]any{
-				"type": "ClusterIP", "selector": map[string]any{"app": name},
-				"ports": []any{map[string]any{"name": "cdp", "protocol": "TCP", "port": browserPort, "targetPort": browserPort}},
-			},
+		BrowserService(r.spec, r.install.Instance, r.namespace),
+	}
+}
+
+// BrowserService is how the app reaches its own browser.
+func BrowserService(spec *appspec.Spec, instance, namespace string) Object {
+	name := spec.TokenName("browser", instance, "")
+
+	return Object{
+		"apiVersion": "v1", "kind": "Service",
+		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": plain(Labels(spec, instance))},
+		"spec": map[string]any{
+			"type": "ClusterIP", "selector": map[string]any{"app": name},
+			"ports": []any{map[string]any{"name": "cdp", "protocol": "TCP", "port": browserPort, "targetPort": browserPort}},
 		},
 	}
 }

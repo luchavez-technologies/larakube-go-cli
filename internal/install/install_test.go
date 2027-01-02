@@ -192,8 +192,6 @@ func TestStopsBeforeAnythingIsMade(t *testing.T) {
 	}
 	many := main()
 	many.Aliases = []string{"a.example.com", "b.example.com", "c.example.com", "d.example.com", "e.example.com", "f.example.com"}
-	outside := main()
-	outside.Bindings = map[string]any{"database": map[string]any{"source": "external"}}
 	for name, test := range map[string]struct {
 		app    string
 		wanted render.Install
@@ -201,13 +199,12 @@ func TestStopsBeforeAnythingIsMade(t *testing.T) {
 		want   string
 		err    error
 	}{
-		"an address in use":        {blog, main(), []runtime.Object{taken}, "already used by shop/shop", nil},
-		"no address":               {blog, render.Install{Instance: "main"}, nil, "needs an address", nil},
-		"too many addresses":       {blog, many, nil, "5 extra addresses", nil},
-		"other apps use it":        {blog + "provides: {oidc_provider: {}}\n", main(), nil, "other apps use it", install.ErrNotYet},
-		"it needs sign-in":         {blog + "wiring: {oidc: {required: true}}\n", main(), nil, "sign-in", install.ErrNotYet},
-		"it needs another app":     {blog + "requires: {app: [{provides: jmap, hard: true}]}\n", main(), nil, "another app", install.ErrNotYet},
-		"a service somewhere else": {blog, outside, nil, "on another server", install.ErrNotYet},
+		"an address in use":    {blog, main(), []runtime.Object{taken}, "already used by shop/shop", nil},
+		"no address":           {blog, render.Install{Instance: "main"}, nil, "needs an address", nil},
+		"too many addresses":   {blog, many, nil, "5 extra addresses", nil},
+		"other apps use it":    {blog + "provides: {oidc_provider: {}}\n", main(), nil, "other apps use it", install.ErrNotYet},
+		"it needs sign-in":     {blog + "wiring: {oidc: {required: true}}\n", main(), nil, "sign-in", install.ErrNotYet},
+		"it needs another app": {blog + "requires: {app: [{provides: jmap, hard: true}]}\n", main(), nil, "another app", install.ErrNotYet},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -233,5 +230,69 @@ func TestKeepsAnOwnersSettings(t *testing.T) {
 	kept, err := s.Client.CoreV1().ConfigMaps("apps").Get(t.Context(), "blog-custom-main", metav1.GetOptions{})
 	if err != nil || kept.Data["LANG"] != "fil" {
 		t.Errorf("settings = %v, err = %v", kept, err)
+	}
+}
+
+// The passwords of services on other servers belong in Secrets, and never in the record.
+func TestServicesOnAnotherServer(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	wanted := main()
+	wanted.Bindings = map[string]any{
+		"postgres": map[string]any{"source": "external", "host": "db.example.org", "password": "hidden-1"},
+		"s3":       map[string]any{"source": "external", "host": "files.example.org", "bucket": "b", "access_key": "hidden-2", "secret_key": "hidden-3"},
+	}
+	app, err := s.Run(t.Context(), pack(t, blog+"requires: {postgres: {source: commons}, s3: {source: commons}}\n", web), wanted, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]map[string]string{
+		"blog-external-postgres-main": {"password": "hidden-1"},
+		"blog-external-s3-main":       {"AWS_ACCESS_KEY_ID": "hidden-2", "AWS_SECRET_ACCESS_KEY": "hidden-3"},
+	} {
+		secret, err := s.Client.CoreV1().Secrets("apps").Get(t.Context(), name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range want {
+			if string(secret.Data[key]) != value {
+				t.Errorf("%s has another %s", name, key)
+			}
+		}
+	}
+	kept, err := s.Client.CoreV1().ConfigMaps("apps").Get(t.Context(), app.Record, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := kept.Data["meta.json"]; strings.Contains(text, "hidden-") || !strings.Contains(text, "blog-external-s3-main") {
+		t.Errorf("record = %s", text)
+	}
+	if wanted.Bindings["postgres"].(map[string]any)["password"] != "hidden-1" {
+		t.Error("what the caller gave was changed")
+	}
+}
+
+func TestARentersOwnBrowser(t *testing.T) {
+	t.Parallel()
+	const rented = "larakube-guest-team1234"
+	s := newServer(
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "blog-browser-main", Namespace: rented}, Spec: corev1.ServiceSpec{ClusterIP: "10.43.1.2", Ports: []corev1.ServicePort{{Port: 9222}}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "blog-setup-main", Namespace: rented}, Status: batchv1.JobStatus{Succeeded: 1}},
+	)
+	wanted := main()
+	wanted.Guest = "team1234"
+	app, err := s.Run(t.Context(), pack(t, blog+"requires: {headless_chrome: {source: commons}}\n", web), wanted, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, details, err := record.Load(t.Context(), s.Client, rented, app.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := appspec.String(details.Bindings["headless_chrome"], "url"); got != "http://10.43.1.2:9222" {
+		t.Errorf("browser = %q", got)
+	}
+	if s.applied["Deployment blog-browser-main"] == nil || s.applied["Service blog-browser-main"] == nil {
+		t.Error("the browser was not started")
 	}
 }
