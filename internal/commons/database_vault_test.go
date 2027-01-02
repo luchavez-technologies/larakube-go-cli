@@ -1,4 +1,4 @@
-package databases_test
+package commons_test
 
 import (
 	"context"
@@ -27,7 +27,7 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/util/exec"
 
-	"github.com/luchavez-technologies/larakube-go-cli/internal/databases"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/commons"
 )
 
 func TestTheVaultSetsThePassword(t *testing.T) {
@@ -59,12 +59,12 @@ func TestTheVaultSetsThePassword(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := newWorld()
 				test.prepare(w)
-				server := databases.Server{Client: w, Objects: w.objects(), Exec: w.exec, Local: test.local}
+				server := commons.Server{Client: w, Objects: w.objects(), Exec: w.exec, Local: test.local}
 				login := blog("postgres")
 				login.Extra = []string{"web_audit_blog"}
-				err := server.Ensure(t.Context(), login)
+				err := server.EnsureDatabase(t.Context(), login)
 				if w.again && err == nil {
-					err = server.Ensure(t.Context(), login)
+					err = server.EnsureDatabase(t.Context(), login)
 				}
 
 				if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
@@ -118,7 +118,7 @@ func TestAMySQLLoginIsLeftToTheVault(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		w.Clientset = server("mysql", vaultObjects()...)
-		if err := (databases.Server{Client: w, Objects: w.objects(), Exec: w.exec}).Ensure(t.Context(), blog("mysql")); err != nil {
+		if err := (commons.Server{Client: w, Objects: w.objects(), Exec: w.exec}).EnsureDatabase(t.Context(), blog("mysql")); err != nil {
 			t.Fatal(err)
 		}
 		if sql := w.sent[0]; !strings.Contains(sql, "CREATE USER IF NOT EXISTS") || strings.Contains(sql, "ALTER USER") || strings.Contains(sql, "BY ''") {

@@ -1,4 +1,4 @@
-package databases
+package commons
 
 import (
 	"crypto/sha256"
@@ -47,7 +47,7 @@ func engineOf(name string) (engine, bool) {
 
 // User is the name an app logs in with. On MySQL and MariaDB a long one is shortened, and ends in a few
 // characters of its own so that two apps with similar names never share a login.
-func (l Login) User() string {
+func (l DatabaseLogin) User() string {
 	if l.Engine == Postgres || len(l.Name) <= longestMySQLUser {
 		return l.Name
 	}
@@ -59,7 +59,7 @@ func (l Login) User() string {
 // createSQL makes a database and its login, or puts an existing login back to the password. It can run any
 // number of times. With keep, someone else sets the password: an existing login keeps its own, and a new one
 // has the password given here only until then. Postgres can make one that has none yet.
-func (l Login) createSQL(database, password string, keep bool) string {
+func (l DatabaseLogin) createSQL(database, password string, keep bool) string {
 	user := l.User()
 	if l.Engine != Postgres {
 		lines := []string{
@@ -96,7 +96,7 @@ func (l Login) createSQL(database, password string, keep bool) string {
 
 // grantSQL gives the login what else its app asks for. A role someone can log in with is never given: it
 // could be another app's.
-func (l Login) grantSQL() string {
+func (l DatabaseLogin) grantSQL() string {
 	var lines []string
 	for _, role := range l.Roles {
 		lines = append(lines,
@@ -113,7 +113,7 @@ func (l Login) grantSQL() string {
 }
 
 // address is where the app finds its database, login included.
-func (l Login) address(user, password string) string {
+func (l DatabaseLogin) address(user, password string) string {
 	kind, _ := engineOf(l.Engine)
 
 	return kind.scheme + "://" + user + ":" + password + "@" + l.Host() + ":" + kind.port + "/" + l.Name

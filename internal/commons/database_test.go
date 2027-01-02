@@ -1,4 +1,4 @@
-package databases_test
+package commons_test
 
 import (
 	"context"
@@ -18,13 +18,13 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/util/exec"
 
-	"github.com/luchavez-technologies/larakube-go-cli/internal/databases"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/commons"
 )
 
 const password = "0123456789abcdef0123456789abcdef"
 
-func blog(engine string) databases.Login {
-	return databases.Login{Engine: engine, Name: "web_blog", Namespace: "apps", Secret: "web-database-blog", PasswordKey: "DB_PASSWORD", WithURL: true}
+func blog(engine string) commons.DatabaseLogin {
+	return commons.DatabaseLogin{Engine: engine, Name: "web_blog", Namespace: "apps", Secret: "web-database-blog", PasswordKey: "DB_PASSWORD", WithURL: true}
 }
 
 func TestSendsWhatTheLaraKubeCLISends(t *testing.T) {
@@ -120,12 +120,12 @@ func TestWhoeverSetAPasswordKeepsDoingSo(t *testing.T) {
 
 func TestLongNamesNeverShareALogin(t *testing.T) {
 	t.Parallel()
-	first := databases.Login{Engine: databases.MariaDB, Name: "wordpress_shop_example_company_store_one"}
-	second := databases.Login{Engine: databases.MariaDB, Name: "wordpress_shop_example_company_store_two"}
+	first := commons.DatabaseLogin{Engine: commons.MariaDB, Name: "wordpress_shop_example_company_store_one"}
+	second := commons.DatabaseLogin{Engine: commons.MariaDB, Name: "wordpress_shop_example_company_store_two"}
 	if a, b := first.User(), second.User(); len(a) > 32 || len(b) > 32 || a == b {
 		t.Errorf("users = %s and %s, want two different ones of at most 32", a, b)
 	}
-	first.Engine = databases.Postgres
+	first.Engine = commons.Postgres
 	if got := first.User(); got != first.Name {
 		t.Errorf("user = %s, want the whole name on Postgres", got)
 	}
@@ -158,22 +158,22 @@ func TestRolesAreGivenLast(t *testing.T) {
 
 func TestWhatGoesWrongIsSaidWithoutThePassword(t *testing.T) {
 	t.Parallel()
-	with := func(change func(*databases.Login)) databases.Login {
+	with := func(change func(*commons.DatabaseLogin)) commons.DatabaseLogin {
 		login := blog("postgres")
 		change(&login)
 
 		return login
 	}
 	for name, test := range map[string]struct {
-		login  databases.Login
+		login  commons.DatabaseLogin
 		inside database
 		want   string
 	}{
-		"a name that is SQL":        {with(func(l *databases.Login) { l.Name = `a"; DROP ROLE b; --` }), database{}, "can't be the name"},
-		"an extra one that is SQL":  {with(func(l *databases.Login) { l.Extra = []string{"a'b"} }), database{}, "can't be the name"},
-		"an engine nobody knows":    {with(func(l *databases.Login) { l.Engine = "oracle" }), database{}, "oracle"},
-		"two databases on MySQL":    {with(func(l *databases.Login) { l.Engine, l.Extra = "mysql", []string{"b"} }), database{}, "only Postgres"},
-		"a server without this one": {with(func(l *databases.Login) { l.Engine = "mysql" }), database{}, "no shared mysql"},
+		"a name that is SQL":        {with(func(l *commons.DatabaseLogin) { l.Name = `a"; DROP ROLE b; --` }), database{}, "can't be the name"},
+		"an extra one that is SQL":  {with(func(l *commons.DatabaseLogin) { l.Extra = []string{"a'b"} }), database{}, "can't be the name"},
+		"an engine nobody knows":    {with(func(l *commons.DatabaseLogin) { l.Engine = "oracle" }), database{}, "oracle"},
+		"two databases on MySQL":    {with(func(l *commons.DatabaseLogin) { l.Engine, l.Extra = "mysql", []string{"b"} }), database{}, "only Postgres"},
+		"a server without this one": {with(func(l *commons.DatabaseLogin) { l.Engine = "mysql" }), database{}, "no shared mysql"},
 		"the database refuses":      {blog("postgres"), database{failAt: 1}, "make the database web_blog: FATAL: no to [hidden]"},
 		"the password is refused":   {blog("postgres"), database{failAt: 2}, "doesn't open its database: FATAL: no to [hidden]"},
 	} {
@@ -191,10 +191,10 @@ func TestWhatGoesWrongIsSaidWithoutThePassword(t *testing.T) {
 	}
 }
 
-func ensure(t *testing.T, client *fake.Clientset, inside *database, login databases.Login) error {
+func ensure(t *testing.T, client *fake.Clientset, inside *database, login commons.DatabaseLogin) error {
 	t.Helper()
 
-	return databases.Server{Client: client, Exec: inside.exec}.Ensure(t.Context(), login)
+	return commons.Server{Client: client, Exec: inside.exec}.EnsureDatabase(t.Context(), login)
 }
 
 func vaultEntry() *corev1.Secret {

@@ -1,4 +1,4 @@
-package databases
+package commons
 
 import (
 	"bytes"
@@ -28,11 +28,11 @@ const (
 )
 
 // vaultRole is what the vault calls this login.
-func (l Login) vaultRole() string { return "tenant-" + l.User() }
+func (l DatabaseLogin) vaultRole() string { return "tenant-" + l.User() }
 
 // withVault leaves the password to the server's vault. This program never sets or keeps it: External Secrets
 // brings it from the vault to the app, now and after every change.
-func (s Server) withVault(ctx context.Context, pod *corev1.Pod, login Login, kind engine) error {
+func (s Server) withVault(ctx context.Context, pod *corev1.Pod, login DatabaseLogin, kind engine) error {
 	server, err := vault.Open(ctx, s.Client)
 	if err != nil {
 		return err
@@ -101,7 +101,7 @@ func (s Server) vaultEngine(pod *corev1.Pod, name string, kind engine) vault.Eng
 
 // bring has External Secrets copy the password to the app, and waits until it has done so after this moment: an
 // earlier copy may hold an older password.
-func (s Server) bring(ctx context.Context, address string, login Login) error {
+func (s Server) bring(ctx context.Context, address string, login DatabaseLogin) error {
 	secrets := s.Client.CoreV1().Secrets(login.Namespace)
 	// External Secrets fills in an app's Secret, and doesn't make one.
 	_, err := secrets.Get(ctx, login.Secret, metav1.GetOptions{})
@@ -178,7 +178,7 @@ func (s Server) set(ctx context.Context, kind schema.GroupVersionResource, names
 	return before, err
 }
 
-func (s Server) copied(ctx context.Context, login Login, name, before string) error {
+func (s Server) copied(ctx context.Context, login DatabaseLogin, name, before string) error {
 	late := time.After(syncWithin)
 	look := time.NewTicker(lookEvery)
 	defer look.Stop()
