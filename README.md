@@ -56,6 +56,8 @@ $ larakube app limits git.example.com
 
 `larakube app run git.example.com -- <command>` runs a command inside the app and prints what it says. The command belongs to the app's own container, so it goes on when you close the program or lose your connection. `--detach` starts it and returns at once. `larakube app output git.example.com --run <id>` reads it again, for about two hours or until the app restarts, and `larakube app cancel git.example.com --run <id>` stops it.
 
+`larakube project deploy production`, in the folder of a Laravel Go or Laravel Rust project, builds its image on your computer, sends it to the project's server over SSH and starts it. It needs Docker or Podman, and about 1 GB of free memory for the build. The old version keeps running until the new one works. If the new one doesn't, you see what it said last. Not in a release yet.
+
 With several servers in your kubeconfig, it asks which one to use. A command about one app, without an address, asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
 
 `--context` and `--kubeconfig` work as they do in `kubectl`. `--namespace` keeps a command to the apps in one namespace. `--output json` prints data for scripts.
@@ -75,11 +77,12 @@ make lint
 | `cmd/larakube` | The program's entry point |
 | `internal/appspec` | Reading an app's package. Not used by a command yet |
 | `internal/cli` | Commands: flags, arguments and output |
-| `internal/apply` | Gives a server an app's objects, checked first, and removes what an update left behind. Not used by a command yet |
+| `internal/apply` | Gives a server an app's objects, checked first, and removes what an update left behind |
 | `internal/awssign` | Signs addresses the way Amazon asks, which shared storage reads too |
-| `internal/certificates` | Chooses how the router gets the HTTPS certificate for an app. Not used by a command yet |
+| `internal/certificates` | Chooses how the router gets the HTTPS certificate for an app |
 | `internal/commons` | A database, a Valkey space and storage for one app, each with its own login, and the choice of which shared service it gets. Not used by a command yet |
 | `internal/health` | How the parts of an app are doing |
+| `internal/image` | Builds a project's image and puts it on a server |
 | `internal/install` | Installs or updates an app with the pieces above and below. Not used by a command yet |
 | `internal/kube` | The connection to a server |
 | `internal/lifecycle` | Pausing, resuming and restarting an app |
@@ -87,12 +90,14 @@ make lint
 | `internal/logins` | Making the passwords and keys an app needs. Not used by a command yet |
 | `internal/logs` | What an app printed |
 | `internal/parts` | What an app is made of |
-| `internal/record` | What is kept about an installed app, and which addresses are taken. Not used by a command yet |
+| `internal/project` | Puts a person's own project on its server |
+| `internal/record` | What is kept about an installed app, and which addresses are taken |
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
 | `internal/releases` | Downloads an app's package and checks its signature and files. Not used by a command yet |
 | `internal/space` | Checks that an app fits in a renter's plan. Not used by a command yet |
 | `internal/render` | Turning a package into Kubernetes objects. Not used by a command yet |
+| `internal/rollout` | Waits until what a server was asked to run is what it runs |
 | `internal/runs` | Running a command inside an app |
 | `internal/settings` | The settings someone added to an app |
 | `internal/vault` | The server's own OpenBao |

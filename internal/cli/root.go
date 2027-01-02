@@ -75,7 +75,7 @@ func newRootCommand(opts *kube.Options, client clientFunc, ask askFunc) *cobra.C
 
 		return names, cobra.ShellCompDirectiveNoFileComp
 	}))
-	root.AddCommand(newAppCommand(client, ask))
+	root.AddCommand(newAppCommand(client, ask), newProjectCommand(opts, client))
 
 	return root
 }

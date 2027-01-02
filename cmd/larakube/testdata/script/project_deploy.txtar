@@ -1,0 +1,37 @@
+# Outside a project, it says what is missing.
+! exec larakube project deploy production
+! stdout .
+stderr 'no .larakube.json'
+
+# A project without a server for that environment.
+cd blog
+! exec larakube project deploy staging
+stderr 'staging has no server to reach over SSH yet'
+
+# Another server than the project's own is refused, or its image and its files would part ways.
+! exec larakube project deploy production --context other
+stderr 'production of blog belongs to the server example, not other'
+
+# The server has none of its settings. That is said before anything is built.
+! exec larakube project deploy production
+! stdout .
+! stderr 'Building'
+stderr 'does not have the project''s settings yet \(Secret laravel-secrets\): send them with `larakube dotenv:push production`'
+
+-- blog/.larakube.json --
+{"name": "blog", "framework": "laravel-go"}
+-- blog/.larakube.local.json --
+{"environments": {"production": {"cloud": {"ip": "203.0.113.5", "key": "~/.ssh/id_ed25519", "context": "example"}}}}
+-- blog/.infrastructure/k8s/overlays/production/kustomization.yaml --
+namespace: blog-production
+resources: [web.yaml]
+-- blog/.infrastructure/k8s/overlays/production/web.yaml --
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: blog}
+spec:
+  selector: {matchLabels: {app: blog}}
+  template:
+    metadata: {labels: {app: blog}}
+    spec:
+      containers: [{name: web, image: "blog:latest", envFrom: [{secretRef: {name: laravel-secrets}}]}]

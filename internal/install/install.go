@@ -32,6 +32,7 @@ import (
 	"github.com/luchavez-technologies/larakube-go-cli/internal/record"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/render"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/rollout"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/space"
 )
 
@@ -114,7 +115,7 @@ func (s Server) Run(ctx context.Context, spec *appspec.Spec, wanted render.Insta
 	}
 	if critical(spec) {
 		report("Waiting until it runs")
-		if err := s.settle(ctx, record.Created(objects, namespace)); err != nil {
+		if err := rollout.Wait(ctx, s.Client, record.Created(objects, namespace), restartWithin); err != nil {
 			return app, err
 		}
 	}
