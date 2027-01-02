@@ -22,6 +22,8 @@ var notInBucketName = regexp.MustCompile(`[^a-z0-9-]+`)
 // Spec is an app's package.
 type Spec struct {
 	Name, Slug, Version string
+	// AppVersion is the version of the app inside, and Version that of the package.
+	AppVersion string
 	// Namespace is where the app lives unless it is in a rented space.
 	Namespace string
 	Images    map[string]any
@@ -36,6 +38,10 @@ type Spec struct {
 	Steps      []Step
 	WhiteLabel map[string]any
 	Backup     map[string]any
+	// Provides is what other apps can use this one for, such as signing in, by name.
+	Provides map[string]any
+	// RestartsAfterSetup means the app only notices what its setup changed when it starts again.
+	RestartsAfterSetup bool
 	// Defaults is what the app reads from its environment unless an owner says otherwise.
 	Defaults map[string]string
 
@@ -116,6 +122,21 @@ func (s *Spec) Files() (app string, manifests map[string]string, err error) {
 	return string(s.raw), manifests, nil
 }
 
+// NeedsSignIn says whether the app can't start without an app or service that signs people in.
+func (s *Spec) NeedsSignIn() bool { return At(s.wiring, "oidc", "required") == true }
+
+// NeedsApps is what other apps must be there for this one to work.
+func (s *Spec) NeedsApps() []string {
+	var needed []string
+	for _, entry := range mappings(s.Requires["app"]) {
+		if entry["hard"] == true {
+			needed = append(needed, Text(entry["provides"]))
+		}
+	}
+
+	return needed
+}
+
 // SecretInputs is the questions whose answers must not be kept in the clear.
 func (s *Spec) SecretInputs() []string {
 	var keys []string
@@ -143,10 +164,10 @@ func parse(raw []byte) (*Spec, error) {
 
 	top := Map(value)
 	spec := &Spec{
-		Name: Text(top["name"]), Slug: Text(top["slug"]), Version: Text(top["version"]), Namespace: Text(top["namespace"]),
+		Name: Text(top["name"]), Slug: Text(top["slug"]), Version: Text(top["version"]), AppVersion: Text(top["app_version"]), Namespace: Text(top["namespace"]),
 		Images: Map(top["images"]), Inputs: mappings(top["inputs"]), Requires: map[string]any{},
 		Components: mappings(top["components"]), Hosts: mappings(top["hosts"]), Secrets: mappings(top["secrets"]),
-		WhiteLabel: Map(top["white_label"]), Backup: Map(top["backup"]), Defaults: map[string]string{},
+		WhiteLabel: Map(top["white_label"]), Backup: Map(top["backup"]), Provides: Map(top["provides"]), Defaults: map[string]string{},
 		wiring: Map(top["wiring"]), credentialsToken: "credentials", vpsOnly: top["vps_only"] == true,
 	}
 	if spec.Slug == "" {
@@ -180,6 +201,7 @@ func parse(raw []byte) (*Spec, error) {
 		spec.Manifests = append(spec.Manifests, Manifest{File: Text(entry["file"]), When: Text(entry["when"]), Patch: entry["patch"] == true})
 	}
 	spec.Ports = ports(top["ports"])
+	spec.RestartsAfterSetup = slices.ContainsFunc(mappings(top["setup"]), func(entry map[string]any) bool { return entry["restart"] == true })
 	if spec.Steps, err = steps(child(file.Content[0], "setup")); err != nil {
 		return nil, err
 	}

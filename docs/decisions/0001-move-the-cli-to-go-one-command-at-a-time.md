@@ -15,7 +15,7 @@ Rewriting all of it at once would stop other work for a long time and lose behav
 
 | Moves first | Later, if it proves worth it | Stays |
 |---|---|---|
-| Listing apps, status, logs, restart, pause and resume | Running a command in an app, app settings, backups | Creating projects, creating servers, installing apps |
+| Listing apps, status, logs, restart, pause and resume | Running a command in an app, app settings, installing apps, backups | Creating projects, creating servers |
 
 - **One way only.** When this program is released with a command, the PHP version of that command is removed in the same release. Until then, nothing else may depend on the command here.
 - Commands follow Go and Kubernetes habits: `larakube app list`, not `app:list`. See [0002](0002-go-conventions-not-laravel-ones.md).

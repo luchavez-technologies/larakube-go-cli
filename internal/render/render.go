@@ -91,20 +91,14 @@ func Render(spec *appspec.Spec, install Install) ([]Object, error) {
 	if install.Managed && spec.NeedsVPS() {
 		return nil, ErrNeedsVPS
 	}
-	r := &renderer{spec: spec, install: install, namespace: spec.Namespace, stem: spec.PartName(install.Instance, ""), inputs: spec.DefaultInputs()}
-	if install.Guest != "" {
-		if !guestName.MatchString(install.Guest) {
-			return nil, fmt.Errorf("%q is not the name of a rented space", install.Guest)
-		}
-		r.namespace = guestPrefix + install.Guest
+	r := &renderer{spec: spec, install: install, namespace: Namespace(spec, install.Guest), stem: spec.PartName(install.Instance, ""), inputs: spec.DefaultInputs()}
+	if install.Guest != "" && !guestName.MatchString(install.Guest) {
+		return nil, fmt.Errorf("%q is not the name of a rented space", install.Guest)
 	}
 	for key, value := range install.Inputs {
 		r.inputs[key] = value
 	}
-	r.labels = map[string]string{labelPrefix + "managed-by": "larakube", labelPrefix + "tool": spec.Slug, componentLabel: spec.MainComponent()}
-	if install.Instance != "" {
-		r.labels[labelPrefix+"instance"] = install.Instance
-	}
+	r.labels = Labels(spec, install.Instance)
 	r.values = r.placeholders()
 	r.facts = r.whatIsTrue()
 
@@ -131,6 +125,25 @@ func Render(spec *appspec.Spec, install Install) ([]Object, error) {
 	}
 
 	return objects, nil
+}
+
+// Labels is what every object of an install carries, so it can be found again.
+func Labels(spec *appspec.Spec, instance string) map[string]string {
+	labels := map[string]string{labelPrefix + "managed-by": "larakube", labelPrefix + "tool": spec.Slug, componentLabel: spec.MainComponent()}
+	if instance != "" {
+		labels[labelPrefix+"instance"] = instance
+	}
+
+	return labels
+}
+
+// Namespace is where an app lives: its own, or the space of the renter it is for.
+func Namespace(spec *appspec.Spec, guest string) string {
+	if guest != "" {
+		return guestPrefix + guest
+	}
+
+	return spec.Namespace
 }
 
 // packaged is the objects in the package's own files.

@@ -80,6 +80,7 @@ make lint
 | `internal/certificates` | Chooses how the router gets the HTTPS certificate for an app. Not used by a command yet |
 | `internal/commons` | A database, a Valkey space and storage for one app, each with its own login, and the choice of which shared service it gets. Not used by a command yet |
 | `internal/health` | How the parts of an app are doing |
+| `internal/install` | Installs or updates an app with the pieces above and below. Not used by a command yet |
 | `internal/kube` | The connection to a server |
 | `internal/lifecycle` | Pausing, resuming and restarting an app |
 | `internal/limits` | How much an app may use |

@@ -1,0 +1,237 @@
+package install_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/kubernetes/scheme"
+	clienttesting "k8s.io/client-go/testing"
+
+	"github.com/luchavez-technologies/larakube-go-cli/internal/appspec"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/install"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/record"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/render"
+)
+
+const (
+	blog = `
+name: Blog
+slug: blog
+version: 1.0.0
+app_version: "7.2"
+namespace: apps
+inputs: [{key: theme, default: light}]
+secrets: [{name: admin-password, kind: password}]
+components: [{name: blog}]
+hosts: [{prefix: blog, port: 80}]
+manifests: [{file: manifests/web.yaml}]
+setup: [{name: First user, method: POST, path: /users}]
+`
+	web = `
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "${name}"}
+spec:
+  selector: {matchLabels: {app: blog}}
+  template:
+    metadata: {labels: {app: blog}}
+    spec:
+      containers: [{name: app, image: "example.com/blog:1", resources: {limits: {memory: 256Mi}}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: "extra-${instance}"}
+data: {theme: "${input:theme}"}
+`
+)
+
+// server is a made-up one that keeps what was applied to it, and what was deleted.
+type server struct {
+	install.Server
+
+	applied map[string]map[string]any
+	deleted []string
+}
+
+func newServer(objects ...runtime.Object) *server {
+	kinds := meta.NewDefaultRESTMapper(nil)
+	for _, kind := range []schema.GroupVersionKind{
+		{Version: "v1", Kind: "ConfigMap"},
+		{Version: "v1", Kind: "Service"},
+		{Group: "batch", Version: "v1", Kind: "Job"},
+		{Group: "apps", Version: "v1", Kind: "Deployment"},
+		{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress"},
+	} {
+		kinds.Add(kind, meta.RESTScopeNamespace)
+	}
+	// The setup is done as soon as anybody looks.
+	done := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "blog-setup-main", Namespace: "apps"}, Status: batchv1.JobStatus{Succeeded: 1}}
+	dynamic := dynamicfake.NewSimpleDynamicClient(scheme.Scheme)
+	s := &server{applied: map[string]map[string]any{}, Server: install.Server{
+		Client: fake.NewClientset(append(objects, done)...), Objects: dynamic, Kinds: kinds, HTTP: http.DefaultClient,
+	}}
+	dynamic.PrependReactor("patch", "*", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		patch, ok := action.(clienttesting.PatchActionImpl)
+		if !ok {
+			return true, nil, errors.New("not a patch")
+		}
+		var object map[string]any
+		if err := json.Unmarshal(patch.Patch, &object); err != nil {
+			return true, nil, err
+		}
+		if len(patch.PatchOptions.DryRun) == 0 {
+			s.applied[appspec.String(object["kind"])+" "+patch.Name] = object
+		}
+
+		return true, &unstructured.Unstructured{}, nil
+	})
+	dynamic.PrependReactor("delete", "*", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if gone, ok := action.(clienttesting.DeleteAction); ok {
+			s.deleted = append(s.deleted, gone.GetName())
+		}
+
+		return true, nil, nil
+	})
+
+	return s
+}
+
+func pack(t *testing.T, app, manifests string) *appspec.Spec {
+	t.Helper()
+	spec, err := appspec.FromFiles(map[string]string{"app.yaml": app, "manifests/web.yaml": manifests})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return spec
+}
+
+func quiet(string, ...any) {}
+
+func main() render.Install { return render.Install{Host: "blog.example.com", Instance: "main"} }
+
+func TestInstallThenUpdate(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	first := main()
+	first.Inputs = map[string]any{"theme": "dark"}
+	first.Aliases = []string{" WWW.example.com ", "blog.example.com", "www.example.com"}
+	first.Limits = map[string]render.Limit{"blog/app": {Memory: "512Mi"}}
+	app, err := s.Run(t.Context(), pack(t, blog, web), first, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Namespace != "apps" || app.Version != "7.2" || !slices.Equal(app.Aliases, []string{"www.example.com"}) {
+		t.Errorf("app = %+v", app)
+	}
+	login := s.secret(t, "blog-credentials-main")
+	if len(login) < 8 {
+		t.Error("the app got no password")
+	}
+	if got := appspec.String(s.applied["ConfigMap extra-main"], "data", "theme"); got != "dark" {
+		t.Errorf("theme = %q", got)
+	}
+
+	// The new version has one part less and another answer. Nothing else is said, so the rest stays.
+	deployment, _, _ := strings.Cut(web, "---")
+	_, err = s.Run(t.Context(), pack(t, strings.Replace(blog, "version: 1.0.0", "version: 1.1.0", 1), deployment), main(), quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.secret(t, "blog-credentials-main") != login {
+		t.Error("the password changed")
+	}
+	if !slices.Contains(s.deleted, "extra-main") || slices.Contains(s.deleted, "blog-main") {
+		t.Errorf("deleted = %v", s.deleted)
+	}
+	_, details, err := record.Load(t.Context(), s.Client, "apps", app.Record)
+	if err != nil || details == nil {
+		t.Fatalf("record = %v, err = %v", details, err)
+	}
+	if details.Version != "1.1.0" || details.Inputs["theme"] != "dark" || !slices.Equal(details.Aliases, []string{"www.example.com"}) ||
+		details.Limits["blog/app"].Memory != "512Mi" || details.PackageLimits["blog/app"].Memory != "256Mi" {
+		t.Errorf("record = %+v", details)
+	}
+	apps, err := registry.List(t.Context(), s.Client, "")
+	if err != nil || len(apps) != 1 || apps[0].Host != "blog.example.com" {
+		t.Errorf("list = %v, err = %v", apps, err)
+	}
+}
+
+func (s *server) secret(t *testing.T, name string) string {
+	t.Helper()
+	secret, err := s.Client.CoreV1().Secrets("apps").Get(t.Context(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(secret.Data["admin-password"])
+}
+
+// Nothing may be made when an app can't be installed.
+func TestStopsBeforeAnythingIsMade(t *testing.T) {
+	t.Parallel()
+	taken := &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "shop"},
+		Spec:       networkingv1.IngressSpec{Rules: []networkingv1.IngressRule{{Host: "blog.example.com"}}},
+	}
+	many := main()
+	many.Aliases = []string{"a.example.com", "b.example.com", "c.example.com", "d.example.com", "e.example.com", "f.example.com"}
+	outside := main()
+	outside.Bindings = map[string]any{"database": map[string]any{"source": "external"}}
+	for name, test := range map[string]struct {
+		app    string
+		wanted render.Install
+		there  []runtime.Object
+		want   string
+		err    error
+	}{
+		"an address in use":        {blog, main(), []runtime.Object{taken}, "already used by shop/shop", nil},
+		"no address":               {blog, render.Install{Instance: "main"}, nil, "needs an address", nil},
+		"too many addresses":       {blog, many, nil, "5 extra addresses", nil},
+		"other apps use it":        {blog + "provides: {oidc_provider: {}}\n", main(), nil, "other apps use it", install.ErrNotYet},
+		"it needs sign-in":         {blog + "wiring: {oidc: {required: true}}\n", main(), nil, "sign-in", install.ErrNotYet},
+		"it needs another app":     {blog + "requires: {app: [{provides: jmap, hard: true}]}\n", main(), nil, "another app", install.ErrNotYet},
+		"a service somewhere else": {blog, outside, nil, "on another server", install.ErrNotYet},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServer(test.there...)
+			_, err := s.Run(t.Context(), pack(t, test.app, web), test.wanted, quiet)
+			if err == nil || !strings.Contains(err.Error(), test.want) || test.err != nil && !errors.Is(err, test.err) {
+				t.Errorf("err = %v, want %q", err, test.want)
+			}
+			spaces, listErr := s.Client.CoreV1().Namespaces().List(t.Context(), metav1.ListOptions{})
+			if listErr != nil || len(spaces.Items) > 0 || len(s.applied) > 0 {
+				t.Errorf("made %v and %v, err = %v", spaces.Items, s.applied, listErr)
+			}
+		})
+	}
+}
+
+func TestKeepsAnOwnersSettings(t *testing.T) {
+	t.Parallel()
+	s := newServer(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "blog-custom-main", Namespace: "apps"}, Data: map[string]string{"LANG": "fil"}})
+	if _, err := s.Run(t.Context(), pack(t, blog, web), main(), quiet); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.Client.CoreV1().ConfigMaps("apps").Get(t.Context(), "blog-custom-main", metav1.GetOptions{})
+	if err != nil || kept.Data["LANG"] != "fil" {
+		t.Errorf("settings = %v, err = %v", kept, err)
+	}
+}
