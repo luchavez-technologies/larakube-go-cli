@@ -88,6 +88,10 @@ func (s Server) EnsureDatabase(ctx context.Context, login DatabaseLogin) error {
 	return changeTenants(ctx, s.Client, func(all tenants) error {
 		tenant := all.of(login.Name)
 		tenant["db"], tenant["db_service"] = login.Name, login.Engine
+		for _, name := range login.Extra {
+			extra := all.of(name)
+			extra["db"], extra["db_service"] = name, login.Engine
+		}
 
 		return nil
 	})

@@ -283,6 +283,29 @@ func (s *Spec) Prefix(host map[string]any) string {
 	return s.Slug
 }
 
+// ServiceKind groups what a package can ask for. Older packages name the engine instead of the kind.
+func ServiceKind(name string) string {
+	switch name {
+	case "database", "postgres", "mysql", "mariadb":
+		return "database"
+	case "search", "meilisearch":
+		return "search"
+	case "headless_chrome":
+		return "browser"
+	default:
+		return name
+	}
+}
+
+// PublicBucket says whether anyone may read what is in a bucket.
+func (s *Spec) PublicBucket(name string) bool {
+	return slices.ContainsFunc(List(s.Requires["s3"], "buckets"), func(entry any) bool {
+		public, _ := At(entry, "public").(bool)
+
+		return public && String(entry, "name") == name
+	})
+}
+
 // Buckets is the storage buckets the app asks for, in order. One that names none gets "storage".
 func (s *Spec) Buckets() []string {
 	var names []string

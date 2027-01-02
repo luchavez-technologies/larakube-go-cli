@@ -1,5 +1,5 @@
-// Package commons gives an app its own part of what a server shares between its apps: a database and a space in
-// Valkey, each with a login that opens nothing else.
+// Package commons gives an app its own part of what a server shares between its apps: a database, a
+// space in Valkey and storage, each with a login that opens nothing else.
 package commons
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ type Server struct {
 	Local   bool
 }
 
-// put sets some keys of a Secret and leaves its others alone.
+// put sets some keys of a Secret, removes those with nothing, and leaves its others alone.
 func put(ctx context.Context, client kubernetes.Interface, namespace, name string, values map[string][]byte) error {
 	patch, err := json.Marshal(map[string]any{"data": values})
 	if err != nil {
@@ -50,6 +51,7 @@ func put(ctx context.Context, client kubernetes.Interface, namespace, name strin
 	secrets := client.CoreV1().Secrets(namespace)
 	_, err = secrets.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
 	if apierrors.IsNotFound(err) {
+		maps.DeleteFunc(values, func(_ string, value []byte) bool { return value == nil })
 		_, err = secrets.Create(ctx, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: map[string]string{"app.kubernetes.io/managed-by": "larakube"}},
 			Data:       values,

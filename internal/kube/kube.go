@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	_ "k8s.io/client-go/plugin/pkg/client/auth" // sign-in helpers that managed clusters name in a kubeconfig
@@ -41,6 +42,8 @@ func Contexts(opts Options) (names []string, current string, err error) {
 type Client struct {
 	kubernetes.Interface
 	Metrics metrics.Interface
+	// Objects reaches the kinds that Kubernetes doesn't have of its own.
+	Objects dynamic.Interface
 	// Server is its name in the kubeconfig. It is empty when the program runs inside the cluster.
 	Server string
 	config *rest.Config
@@ -58,6 +61,10 @@ func NewClient(opts Options) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect to the server: %w", err)
 	}
+	objects, err := dynamic.NewForConfig(config)
+	if err != nil {
+		return nil, fmt.Errorf("connect to the server: %w", err)
+	}
 	usage, err := metrics.NewForConfig(config)
 	if err != nil {
 		return nil, fmt.Errorf("connect to the server's metrics: %w", err)
@@ -71,7 +78,7 @@ func NewClient(opts Options) (*Client, error) {
 		}
 	}
 
-	return &Client{Interface: client, Metrics: usage, Server: server, config: config}, nil
+	return &Client{Interface: client, Metrics: usage, Objects: objects, Server: server, config: config}, nil
 }
 
 // Exec runs a program in a container, as kubectl exec does, and writes what it prints to out.

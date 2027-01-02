@@ -112,7 +112,7 @@ func Restart(ctx context.Context, client kubernetes.Interface, app registry.App,
 
 	var done []Part
 	for _, part := range found {
-		done = append(done, result(part, Restarted)(restartPart(ctx, client, part, timeout, report)))
+		done = append(done, result(part, Restarted)(RestartPart(ctx, client, part, timeout, report)))
 	}
 	if !slices.ContainsFunc(done, func(p Part) bool { return p.Change != Unchanged }) {
 		return done, fmt.Errorf("%s %w", app.Label(), ErrPaused)
@@ -169,7 +169,9 @@ func resumePart(ctx context.Context, client kubernetes.Interface, part parts.Par
 	})
 }
 
-func restartPart(ctx context.Context, client kubernetes.Interface, part parts.Part, timeout time.Duration, report Report) (bool, error) {
+// RestartPart starts one part anew and waits until its new copy runs. One that is paused stays paused, and the
+// answer is false.
+func RestartPart(ctx context.Context, client kubernetes.Interface, part parts.Part, timeout time.Duration, report Report) (bool, error) {
 	deployment, err := client.AppsV1().Deployments(part.Namespace).Get(ctx, part.Name, metav1.GetOptions{})
 	if err != nil {
 		return false, err

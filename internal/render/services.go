@@ -14,20 +14,6 @@ const (
 	databases = "database"
 )
 
-// serviceKind groups what a package can ask for. Older packages name the engine instead of the kind.
-func serviceKind(name string) string {
-	switch name {
-	case databases, postgres, "mysql", "mariadb":
-		return databases
-	case search, "meilisearch":
-		return search
-	case "headless_chrome":
-		return "browser"
-	default:
-		return name
-	}
-}
-
 // service is how the app reaches something it asked for: the server's shared one, or one from outside.
 func (r *renderer) service(name string) map[string]string {
 	binding := appspec.Map(r.install.Bindings[name])
@@ -94,7 +80,7 @@ func outsideURL(name string, given map[string]string, binding map[string]any) st
 }
 
 func (r *renderer) sharedService(name string, binding map[string]any) map[string]string {
-	kind := serviceKind(name)
+	kind := appspec.ServiceKind(name)
 	engine := textOr(binding["engine"], r.defaultEngine(name, kind))
 	host, port := r.sharedAddress(name, kind, engine)
 	host, port = textOr(binding["host"], host), textOr(binding["port"], port)
