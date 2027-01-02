@@ -21,7 +21,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/exec"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/vault"
@@ -33,20 +35,29 @@ const (
 	Namespace  = "larakube-plex"
 	recordName = "larakube-database-logins"
 	byCluster  = "cluster"
+	byVault    = "openbao"
 	ownerKey   = "password"
 	urlKey     = "DATABASE_URL"
 
 	answerWithin = time.Minute
 )
 
-// ErrVaultSetsPasswords means the server's OpenBao sets this login's password and changes it on a schedule.
-// Setting it here too would lock the app out at the next change.
-var ErrVaultSetsPasswords = errors.New("the server's OpenBao sets its database passwords, which this program can't work with yet")
+// errLockedOut means the database was asked, and the password the app has is not the right one.
+var errLockedOut = errors.New("the app's password doesn't open its database")
 
 var validName = regexp.MustCompile(`^[a-z0-9_]{1,63}$`)
 
 // Exec runs a program in a container. What it complains about is kept apart from what it prints.
 type Exec func(ctx context.Context, pod *corev1.Pod, container string, command []string, in io.Reader, out, complaints io.Writer) error
+
+// Server is where the databases are made. Objects reaches the kinds Kubernetes doesn't have of its own. On
+// someone's own computer, Local keeps a password until it is asked to change.
+type Server struct {
+	Client  kubernetes.Interface
+	Objects dynamic.Interface
+	Exec    Exec
+	Local   bool
+}
 
 // Login is a database and the login that owns it, which have the same name.
 type Login struct {
@@ -67,44 +78,66 @@ func (l Login) Host() string { return l.Engine + "." + Namespace + ".svc.cluster
 // Ensure makes the database and the login, or repairs them, hands the app its password, and then logs in with
 // exactly what the app was given. It can run any number of times and never empties a database. No error holds
 // a password.
-func Ensure(ctx context.Context, client kubernetes.Interface, exec Exec, login Login) error {
+//
+// One side alone sets a login's password, and it stays that side: the server's vault when it has one, which
+// also changes it on a schedule, or else this program.
+func (s Server) Ensure(ctx context.Context, login Login) error {
 	kind, err := login.check()
 	if err != nil {
 		return err
 	}
-	if err := ownedHere(ctx, client, login); err != nil {
-		return err
-	}
-	pod, err := runningPod(ctx, client, login.Engine)
+	owner, err := ownerOf(ctx, s.Client, login)
 	if err != nil {
 		return err
 	}
-	password, err := ownPassword(ctx, client, login)
+	pod, err := runningPod(ctx, s.Client, login.Engine)
 	if err != nil {
 		return err
 	}
 
-	statements := []string{login.createSQL(login.Name, password)}
+	if owner == byVault {
+		err = s.withVault(ctx, pod, login, kind)
+	} else {
+		err = s.withCluster(ctx, pod, login, kind)
+	}
+	if err != nil {
+		return err
+	}
+
+	return remember(ctx, s.Client, login, owner)
+}
+
+func (s Server) withCluster(ctx context.Context, pod *corev1.Pod, login Login, kind engine) error {
+	password, err := ownPassword(ctx, s.Client, login)
+	if err != nil {
+		return err
+	}
+	if err := s.create(ctx, pod, login, kind, password, false); err != nil {
+		return err
+	}
+	if err := deliver(ctx, s.Client, login, password); err != nil {
+		return err
+	}
+
+	return s.opens(ctx, pod, login, kind)
+}
+
+// create makes the login with its databases, and gives it what else its app asks for.
+func (s Server) create(ctx context.Context, pod *corev1.Pod, login Login, kind engine, password string, keep bool) error {
+	statements := []string{login.createSQL(login.Name, password, keep)}
 	for _, extra := range login.Extra {
-		statements = append(statements, login.createSQL(extra, ""))
+		statements = append(statements, login.createSQL(extra, password, true))
 	}
 	if grants := login.grantSQL(); grants != "" {
 		statements = append(statements, grants)
 	}
 	for _, sql := range statements {
-		if err := run(ctx, exec, pod, []string{"sh", "-c", kind.admin}, sql, password); err != nil {
+		if err := run(ctx, s.Exec, pod, []string{"sh", "-c", kind.admin}, sql, password, io.Discard); err != nil {
 			return fmt.Errorf("make the database %s: %w", login.Name, err)
 		}
 	}
 
-	if err := deliver(ctx, client, login, password); err != nil {
-		return err
-	}
-	if err := opens(ctx, client, exec, pod, login, kind); err != nil {
-		return err
-	}
-
-	return remember(ctx, client, login)
+	return nil
 }
 
 func (l Login) check() (engine, error) {
@@ -125,29 +158,31 @@ func (l Login) check() (engine, error) {
 	return kind, nil
 }
 
-// ownedHere refuses a login that the server's vault looks after.
-func ownedHere(ctx context.Context, client kubernetes.Interface, login Login) error {
+// ownerOf says who sets the login's password: whoever did so before, or the server's vault when it has one.
+func ownerOf(ctx context.Context, client kubernetes.Interface, login Login) (string, error) {
 	list, err := client.CoreV1().ConfigMaps(Namespace).Get(ctx, recordName, metav1.GetOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("see who sets the password: %w", err)
+		return "", fmt.Errorf("see who sets the password: %w", err)
 	}
 	var known struct{ Owner string }
 	if err == nil && list.Data[login.key()] != "" {
 		if err := json.Unmarshal([]byte(list.Data[login.key()]), &known); err != nil {
-			return fmt.Errorf("see who sets the password: %w", err)
+			return "", fmt.Errorf("see who sets the password: %w", err)
 		}
 	}
 	switch known.Owner {
-	case byCluster:
-		return nil
+	case byCluster, byVault:
+		return known.Owner, nil
 	case "":
 		installed, err := vault.Installed(ctx, client)
-		if err != nil || !installed {
-			return err
+		if installed {
+			return byVault, err
 		}
-	}
 
-	return ErrVaultSetsPasswords
+		return byCluster, err
+	default:
+		return "", fmt.Errorf("%q sets the password of %s, which this program doesn't know", known.Owner, login.Name)
+	}
 }
 
 // ownPassword is the login's password as it is kept beside the database, made the first time.
@@ -162,11 +197,7 @@ func ownPassword(ctx context.Context, client kubernetes.Interface, login Login) 
 		return "", fmt.Errorf("read the database password: %w", err)
 	}
 
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	password := hex.EncodeToString(raw)
+	password := newPassword()
 	if err := put(ctx, client, Namespace, name, map[string][]byte{ownerKey: []byte(password)}); err != nil {
 		return "", fmt.Errorf("keep the database password: %w", err)
 	}
@@ -174,10 +205,18 @@ func ownPassword(ctx context.Context, client kubernetes.Interface, login Login) 
 	return password, nil
 }
 
+func newPassword() string {
+	raw := make([]byte, 16)
+	// It never fails: the program stops when the computer has no randomness to give.
+	_, _ = rand.Read(raw)
+
+	return hex.EncodeToString(raw)
+}
+
 func deliver(ctx context.Context, client kubernetes.Interface, login Login, password string) error {
 	values := map[string][]byte{login.PasswordKey: []byte(password)}
 	if login.WithURL {
-		values[urlKey] = []byte(login.address(password))
+		values[urlKey] = []byte(login.address(login.User(), password))
 	}
 	if err := put(ctx, client, login.Namespace, login.Secret, values); err != nil {
 		return fmt.Errorf("give the app its database password: %w", err)
@@ -187,33 +226,46 @@ func deliver(ctx context.Context, client kubernetes.Interface, login Login, pass
 }
 
 // opens logs in with what the app was given, not with what this program believes it gave.
-func opens(ctx context.Context, client kubernetes.Interface, exec Exec, pod *corev1.Pod, login Login, kind engine) error {
-	given, err := client.CoreV1().Secrets(login.Namespace).Get(ctx, login.Secret, metav1.GetOptions{})
+func (s Server) opens(ctx context.Context, pod *corev1.Pod, login Login, kind engine) error {
+	given, err := s.Client.CoreV1().Secrets(login.Namespace).Get(ctx, login.Secret, metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("read the password the app has: %w", err)
 	}
 	password := string(given.Data[login.PasswordKey])
+	if password == "" {
+		return fmt.Errorf("%w: it has none", errLockedOut)
+	}
 	if login.WithURL {
 		address, err := url.Parse(string(given.Data[urlKey]))
 		if err != nil {
 			return errors.New("the database address the app has can't be read")
 		}
 		if inside, _ := address.User.Password(); inside != password {
-			return errors.New("the database address the app has holds another password")
+			return fmt.Errorf("%w: its database address holds another one", errLockedOut)
 		}
 	}
+
 	command := []string{"sh", "-c", kind.check, "sh", login.User(), login.Name}
-	if err := run(ctx, exec, pod, command, password+"\n", password); err != nil {
-		return fmt.Errorf("the app's password doesn't open %s: %w", login.Name, err)
+	err = run(ctx, s.Exec, pod, command, password+"\n", password, io.Discard)
+	var refused *refusedError
+	if errors.As(err, &refused) {
+		return fmt.Errorf("%w: %w", errLockedOut, err)
+	}
+	if err != nil {
+		return fmt.Errorf("try the app's password: %w", err)
 	}
 
 	return nil
 }
 
-// remember notes that this login's password is kept in the cluster, in the form the LaraKube CLI reads.
-func remember(ctx context.Context, client kubernetes.Interface, login Login) error {
+// remember notes who sets this login's password, in the form the LaraKube CLI reads.
+func remember(ctx context.Context, client kubernetes.Interface, login Login, owner string) error {
+	var role any
+	if owner == byVault {
+		role = login.vaultRole()
+	}
 	raw, err := json.Marshal(map[string]any{
-		"owner": byCluster, "engine": login.Engine, "database": login.Name, "role": login.User(), "static_role": nil,
+		"owner": owner, "engine": login.Engine, "database": login.Name, "role": login.User(), "static_role": role,
 		"deliveries": []any{map[string]any{
 			"namespace": login.Namespace, "secret": login.Secret, "password_key": login.PasswordKey, "database_url": login.WithURL,
 		}},
@@ -278,20 +330,30 @@ func runningPod(ctx context.Context, client kubernetes.Interface, name string) (
 	return nil, fmt.Errorf("the server's shared %s isn't running", name)
 }
 
+// refusedError is a program that ran and said no, which is not the same as one that could not be reached.
+type refusedError struct{ reason string }
+
+func (e *refusedError) Error() string { return e.reason }
+
 // run gives a program something to read, and turns its last complaint into the error, without the password.
-func run(ctx context.Context, exec Exec, pod *corev1.Pod, command []string, in, password string) error {
+func run(ctx context.Context, do Exec, pod *corev1.Pod, command []string, in, password string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
 
 	var complaints bytes.Buffer
-	err := exec(ctx, pod, pod.Spec.Containers[0].Name, command, strings.NewReader(in), io.Discard, &complaints)
-	if err == nil {
-		return nil
+	err := do(ctx, pod, pod.Spec.Containers[0].Name, command, strings.NewReader(in), out, &complaints)
+	var exit exec.ExitError
+	if err == nil || !errors.As(err, &exit) {
+		return err
 	}
 	lines := strings.Split(strings.TrimSpace(complaints.String()), "\n")
-	if last := lines[len(lines)-1]; last != "" {
-		return errors.New(strings.ReplaceAll(strings.TrimSpace(last), password, "[hidden]"))
+	reason := strings.TrimSpace(lines[len(lines)-1])
+	if password != "" {
+		reason = strings.ReplaceAll(reason, password, "[hidden]")
+	}
+	if reason == "" {
+		reason = err.Error()
 	}
 
-	return err
+	return &refusedError{reason}
 }

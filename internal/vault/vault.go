@@ -23,6 +23,7 @@ const (
 	namespace = "larakube-secrets"
 	port      = "8200"
 	tokenKey  = "root-token"
+	unlockKey = "unseal-key"
 	// folder is where the PHP LaraKube CLI keeps what belongs to apps.
 	folder = "production"
 )
@@ -32,6 +33,8 @@ type Vault struct {
 	client  kubernetes.Interface
 	service string
 	token   string
+	// unlock opens it after a restart.
+	unlock string
 }
 
 // Open finds the server's vault. It is nil when the server has none, or one that was never set up.
@@ -45,12 +48,12 @@ func Open(ctx context.Context, client kubernetes.Interface) (*Vault, error) {
 		if app.Name != appName {
 			continue
 		}
-		token, err := rootToken(ctx, client, app.Instance)
-		if err != nil || token == "" {
+		keys, err := ownKeys(ctx, client, app.Instance)
+		if err != nil || len(keys[tokenKey]) == 0 {
 			return nil, err
 		}
 
-		return &Vault{client, named(appName, app.Instance), token}, nil
+		return &Vault{client, named(appName, app.Instance), string(keys[tokenKey]), string(keys[unlockKey])}, nil
 	}
 
 	return nil, nil
@@ -66,23 +69,39 @@ func Installed(ctx context.Context, client kubernetes.Interface) (bool, error) {
 
 // Put stores one value, over an older one with the same key.
 func (v *Vault) Put(ctx context.Context, key, value string) error {
-	body, err := json.Marshal(map[string]any{"data": map[string]string{"value": value}})
-	if err != nil {
-		return err
-	}
+	return v.ask(ctx, http.MethodPost, "secret/data/"+folder+"/"+key, map[string]any{"data": map[string]string{"value": value}}, nil)
+}
 
+var errNotFound = errors.New("the vault has nothing by that name")
+
+// ask sends one request to the vault, and reads its answer when there is somewhere to put it.
+func (v *Vault) ask(ctx context.Context, method, path string, question, answer any) error {
 	// The Kubernetes API passes the request on, so the vault needs no address of its own.
-	err = v.client.CoreV1().RESTClient().Post().
+	request := v.client.CoreV1().RESTClient().Verb(method).
 		Namespace(namespace).Resource("services").Name(v.service+":"+port).SubResource("proxy").
-		Suffix("v1", "secret", "data", folder, key).
-		SetHeader("X-Vault-Token", v.token).SetHeader("Content-Type", "application/json").
-		Body(body).Do(ctx).Error()
+		Suffix("v1", path).SetHeader("X-Vault-Token", v.token)
+	if question != nil {
+		body, err := json.Marshal(question)
+		if err != nil {
+			return err
+		}
+		request = request.SetHeader("Content-Type", "application/json").Body(body)
+	}
+	raw, err := request.DoRaw(ctx)
 
-	// The answer is not repeated: nothing promises that it leaves the value out.
+	// What it says is not repeated: nothing promises that it leaves the values out.
 	var status apierrors.APIStatus
 	switch {
-	case err == nil:
+	case err == nil && answer == nil:
 		return nil
+	case err == nil:
+		if json.Unmarshal(raw, answer) != nil {
+			return errors.New("the vault's answer can't be read")
+		}
+
+		return nil
+	case errors.As(err, &status) && status.Status().Code == http.StatusNotFound:
+		return errNotFound
 	case errors.As(err, &status) && status.Status().Code == http.StatusServiceUnavailable:
 		return errors.New("the vault is locked or not running")
 	case errors.As(err, &status):
@@ -92,21 +111,21 @@ func (v *Vault) Put(ctx context.Context, key, value string) error {
 	}
 }
 
-// rootToken reads the vault's own key. Its Secret has an older and a newer name.
-func rootToken(ctx context.Context, client kubernetes.Interface, instance string) (string, error) {
+// ownKeys reads the vault's own keys. Their Secret has an older and a newer name.
+func ownKeys(ctx context.Context, client kubernetes.Interface, instance string) (map[string][]byte, error) {
 	for _, name := range []string{named("openbao-secrets", instance), named("openbao-credentials", instance)} {
 		secret, err := client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("open the vault: %w", err)
+			return nil, fmt.Errorf("open the vault: %w", err)
 		}
 
-		return string(secret.Data[tokenKey]), nil
+		return secret.Data, nil
 	}
 
-	return "", nil
+	return nil, nil
 }
 
 func named(what, instance string) string {

@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/util/exec"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/databases"
 )
@@ -44,7 +45,7 @@ func TestSendsWhatTheLaraKubeCLISends(t *testing.T) {
 			if want.Extra != "" {
 				login.Extra = []string{"web_audit_blog"}
 			}
-			if err := databases.Ensure(t.Context(), client, inside.exec, login); err != nil {
+			if err := ensure(t, client, inside, login); err != nil {
 				t.Fatal(err)
 			}
 			if inside.sent[0] != want.SQL {
@@ -68,7 +69,7 @@ func TestANewLoginIsKeptGivenAndTried(t *testing.T) {
 	client, inside := server("postgres", secret("apps", "web-database-blog", map[string]string{"OTHER": "stays"})), &database{}
 
 	for range 2 {
-		if err := databases.Ensure(t.Context(), client, inside.exec, blog("postgres")); err != nil {
+		if err := ensure(t, client, inside, blog("postgres")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,31 +100,19 @@ func TestANewLoginIsKeptGivenAndTried(t *testing.T) {
 	}
 }
 
-func TestALoginTheVaultOwnsIsLeftAlone(t *testing.T) {
+func TestWhoeverSetAPasswordKeepsDoingSo(t *testing.T) {
 	t.Parallel()
-	registry := secret("larakube-shared", "larakube-tools-registry", map[string]string{"registry.json": `[{"tool":"openbao","namespace":"larakube-secrets"}]`})
-	list := func(value string) *corev1.ConfigMap {
-		return &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: "larakube-database-logins", Namespace: "larakube-plex"}, Data: map[string]string{"postgres.web_blog": value},
-		}
-	}
-	for name, test := range map[string]struct {
-		objects []runtime.Object
-		want    error
-	}{
-		"a new login on a server with a vault":    {[]runtime.Object{registry}, databases.ErrVaultSetsPasswords},
-		"one the vault took over":                 {[]runtime.Object{list(`{"owner":"openbao"}`)}, databases.ErrVaultSetsPasswords},
-		"one that says something this can't read": {[]runtime.Object{list(`{"owner":"someone"}`)}, databases.ErrVaultSetsPasswords},
-		"one from before the vault was there":     {[]runtime.Object{registry, list(`{"owner":"cluster"}`)}, nil},
+	for name, test := range map[string]struct{ record, want string }{
+		"from before the vault was there": {`{"owner":"cluster"}`, ""},
+		"by something unknown":            {`{"owner":"someone"}`, `"someone" sets the password`},
+		"by something unreadable":         {`{`, "see who sets the password"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			client, inside := server("postgres", test.objects...), &database{}
-			if err := databases.Ensure(t.Context(), client, inside.exec, blog("postgres")); !errors.Is(err, test.want) {
-				t.Fatalf("err = %v, want %v", err, test.want)
-			}
-			if test.want != nil && len(inside.sent) > 0 {
-				t.Error("something was sent to the database")
+			inside := &database{}
+			err := ensure(t, server("postgres", vaultEntry(), logins(test.record)), inside, blog("postgres"))
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want) || len(inside.sent) > 0) {
+				t.Errorf("err = %v, want %q and nothing sent to the database", err, test.want)
 			}
 		})
 	}
@@ -144,7 +133,7 @@ func TestLongNamesNeverShareALogin(t *testing.T) {
 	client, inside := server("mariadb"), &database{}
 	long := blog("mariadb")
 	long.Name = second.Name
-	if err := databases.Ensure(t.Context(), client, inside.exec, long); err != nil {
+	if err := ensure(t, client, inside, long); err != nil {
 		t.Fatal(err)
 	}
 	address := read(t, client, "apps", "web-database-blog")["DATABASE_URL"]
@@ -157,7 +146,7 @@ func TestRolesAreGivenLast(t *testing.T) {
 	t.Parallel()
 	login, inside := blog("postgres"), &database{}
 	login.Roles, login.CreatesDatabases = []string{"web_admin"}, true
-	if err := databases.Ensure(t.Context(), server("postgres"), inside.exec, login); err != nil {
+	if err := ensure(t, server("postgres"), inside, login); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"role web_admin can log in, so it is not granted", `GRANT "web_admin" TO "web_blog";`, `ALTER ROLE "web_blog" CREATEDB;`} {
@@ -186,12 +175,12 @@ func TestWhatGoesWrongIsSaidWithoutThePassword(t *testing.T) {
 		"two databases on MySQL":    {with(func(l *databases.Login) { l.Engine, l.Extra = "mysql", []string{"b"} }), database{}, "only Postgres"},
 		"a server without this one": {with(func(l *databases.Login) { l.Engine = "mysql" }), database{}, "no shared mysql"},
 		"the database refuses":      {blog("postgres"), database{failAt: 1}, "make the database web_blog: FATAL: no to [hidden]"},
-		"the password is refused":   {blog("postgres"), database{failAt: 2}, "doesn't open web_blog: FATAL: no to [hidden]"},
+		"the password is refused":   {blog("postgres"), database{failAt: 2}, "doesn't open its database: FATAL: no to [hidden]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			client := server("postgres", secret("larakube-plex", "login-postgres-web-blog", map[string]string{"password": password}))
-			err := databases.Ensure(t.Context(), client, test.inside.exec, test.login)
+			err := ensure(t, client, &test.inside, test.login)
 			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), password) {
 				t.Errorf("err = %v, want %q and no password", err, test.want)
 			}
@@ -199,6 +188,22 @@ func TestWhatGoesWrongIsSaidWithoutThePassword(t *testing.T) {
 				t.Error("a login that doesn't work was noted as done")
 			}
 		})
+	}
+}
+
+func ensure(t *testing.T, client *fake.Clientset, inside *database, login databases.Login) error {
+	t.Helper()
+
+	return databases.Server{Client: client, Exec: inside.exec}.Ensure(t.Context(), login)
+}
+
+func vaultEntry() *corev1.Secret {
+	return secret("larakube-shared", "larakube-tools-registry", map[string]string{"registry.json": `[{"tool":"openbao","namespace":"larakube-secrets"}]`})
+}
+
+func logins(record string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "larakube-database-logins", Namespace: "larakube-plex"}, Data: map[string]string{"postgres.web_blog": record},
 	}
 }
 
@@ -221,7 +226,7 @@ func (d *database) exec(_ context.Context, pod *corev1.Pod, container string, co
 	if len(d.sent) == d.failAt {
 		_, err := io.WriteString(complaints, "a hint\nFATAL: no to "+password+"\n")
 
-		return errors.Join(err, errors.New("exit code 1"))
+		return errors.Join(err, exec.CodeExitError{Err: errors.New("exit code 1"), Code: 1})
 	}
 
 	return nil

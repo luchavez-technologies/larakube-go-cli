@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -58,25 +57,31 @@ func (l Login) User() string {
 }
 
 // createSQL makes a database and its login, or puts an existing login back to the password. It can run any
-// number of times. Without a password an existing login is left as it is, which only Postgres needs.
-func (l Login) createSQL(database, password string) string {
+// number of times. With keep, someone else sets the password: an existing login keeps its own, and a new one
+// has the password given here only until then. Postgres can make one that has none yet.
+func (l Login) createSQL(database, password string, keep bool) string {
 	user := l.User()
 	if l.Engine != Postgres {
-		return strings.Join([]string{
+		lines := []string{
 			fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", database),
 			fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s';", user, password),
-			fmt.Sprintf("ALTER USER '%s'@'%%' IDENTIFIED BY '%s';", user, password),
+		}
+		if !keep {
+			lines = append(lines, fmt.Sprintf("ALTER USER '%s'@'%%' IDENTIFIED BY '%s';", user, password))
+		}
+
+		return strings.Join(append(lines,
 			fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'%%';", database, user),
 			"FLUSH PRIVILEGES;",
-		}, "\n")
+		), "\n")
 	}
 
 	create := fmt.Sprintf(`CREATE ROLE "%s" LOGIN`, user)
-	if password != "" {
+	if !keep {
 		create += fmt.Sprintf(" PASSWORD '%s'", password)
 	}
 	lines := []string{fmt.Sprintf("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%s') THEN %s; END IF; END $$;", user, create)}
-	if password != "" {
+	if !keep {
 		lines = append(lines, fmt.Sprintf(`ALTER ROLE "%s" PASSWORD '%s';`, user, password))
 	}
 
@@ -108,9 +113,8 @@ func (l Login) grantSQL() string {
 }
 
 // address is where the app finds its database, login included.
-func (l Login) address(password string) string {
+func (l Login) address(user, password string) string {
 	kind, _ := engineOf(l.Engine)
-	address := url.URL{Scheme: kind.scheme, User: url.UserPassword(l.User(), password), Host: l.Host() + ":" + kind.port, Path: "/" + l.Name}
 
-	return address.String()
+	return kind.scheme + "://" + user + ":" + password + "@" + l.Host() + ":" + kind.port + "/" + l.Name
 }
