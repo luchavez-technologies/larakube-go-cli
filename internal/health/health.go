@@ -35,6 +35,9 @@ type Part struct {
 	Namespace string `json:"namespace"`
 	// Role is web, worker or scheduler, or empty when the name doesn't tell.
 	Role string `json:"role,omitempty"`
+	// Container is the one that does the part's work, and Selector the labels of its copies.
+	Container string            `json:"container,omitempty"`
+	Selector  map[string]string `json:"selector,omitempty"`
 	// Missing means the install made this part and the server no longer has it.
 	Missing       bool   `json:"missing,omitempty"`
 	Wanted        int32  `json:"wanted"`
@@ -125,6 +128,7 @@ func checkPart(ctx context.Context, client *kube.Client, p parts.Part) (Part, er
 	var main string
 	if containers := deployment.Spec.Template.Spec.Containers; len(containers) > 0 {
 		main = containers[0].Name
+		result.Container = main
 		if limit := containers[0].Resources.Limits.Memory().Value(); limit > 0 {
 			result.MemoryLimitMB = megabytes(limit)
 		}
@@ -138,6 +142,7 @@ func checkPart(ctx context.Context, client *kube.Client, p parts.Part) (Part, er
 	if deployment.Spec.Selector == nil {
 		return Part{}, errors.New(p.Name + " doesn't say which pods are its own")
 	}
+	result.Selector = deployment.Spec.Selector.MatchLabels
 	selector := metav1.FormatLabelSelector(deployment.Spec.Selector)
 	pods, err := client.CoreV1().Pods(p.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {

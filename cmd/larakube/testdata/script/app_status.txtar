@@ -6,6 +6,9 @@ cmp stdout columns.txt
 exec larakube app status blog.example.com --output json
 stdout '"state": "running"'
 stdout '"missing": true'
+# Where its work happens, for a program that opens a terminal there
+stdout '"container": "web"'
+stdout '"app": "web"'
 
 # Only inside one namespace, which is how a renter's request is kept to the renter's own space
 exec larakube app status blog.example.com --namespace larakube-guest-mine
