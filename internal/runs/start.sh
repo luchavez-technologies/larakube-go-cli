@@ -48,4 +48,6 @@ $own sh -c '
     wait "$pid"
     echo "$?" >"$dir/exit.new"
     mv "$dir/exit.new" "$dir/exit"
+    # Most images have nothing that clears up after a process whose parent is gone.
+    wait
 ' larakube "$dir" "$2" "$3" "$mode" "$own" >/dev/null 2>&1 </dev/null &

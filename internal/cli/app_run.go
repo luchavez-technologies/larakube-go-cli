@@ -125,6 +125,10 @@ func newAppOutputCommand(app appFunc) *cobra.Command {
 				return err
 			}
 			result, err := runs.ReadEnd(cmd.Context(), server, server.Exec, wanted, id, maxOutput)
+			if errors.Is(err, runs.ErrNotFound) && output == outputJSON {
+				// A program has to tell this from a server that doesn't answer.
+				return writeRun(cmd, id, runs.Lost, nil, aboutPart(err, wanted.ShortName(chosen)), "")
+			}
 			if err != nil {
 				return aboutPart(err, wanted.ShortName(chosen))
 			}
@@ -143,18 +147,8 @@ func newAppOutputCommand(app appFunc) *cobra.Command {
 				if result.State == runs.Ended {
 					exitCode = &result.ExitCode
 				}
-				reason := ""
-				if err := result.Err(0); err != nil {
-					reason = err.Error()
-				}
 
-				return writeJSON(cmd.OutOrStdout(), struct {
-					Run      string     `json:"run"`
-					State    runs.State `json:"state"`
-					ExitCode *int       `json:"exit_code"`
-					Reason   string     `json:"reason,omitempty"`
-					Output   string     `json:"output"`
-				}{id, result.State, exitCode, reason, string(printed)})
+				return writeRun(cmd, id, result.State, exitCode, result.Err(0), string(printed))
 			}
 
 			if _, err := cmd.OutOrStdout().Write(printed); err != nil {
@@ -176,6 +170,21 @@ func newAppOutputCommand(app appFunc) *cobra.Command {
 	addOutputFlag(cmd, &output)
 
 	return cmd
+}
+
+func writeRun(cmd *cobra.Command, id string, state runs.State, exitCode *int, why error, printed string) error {
+	reason := ""
+	if why != nil {
+		reason = why.Error()
+	}
+
+	return writeJSON(cmd.OutOrStdout(), struct {
+		Run      string     `json:"run"`
+		State    runs.State `json:"state"`
+		ExitCode *int       `json:"exit_code"`
+		Reason   string     `json:"reason,omitempty"`
+		Output   string     `json:"output"`
+	}{id, state, exitCode, reason, printed})
 }
 
 func newAppCancelCommand(app appFunc) *cobra.Command {

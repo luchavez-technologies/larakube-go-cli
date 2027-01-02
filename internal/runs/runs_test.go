@@ -185,7 +185,7 @@ func TestACommandThatTakesTooLongIsStopped(t *testing.T) {
 func TestNothingACommandStartedOutlivesIt(t *testing.T) {
 	t.Parallel()
 	if _, err := osexec.LookPath("setsid"); err != nil {
-		t.Skip("this computer has no setsid, which every Linux image with a shell has")
+		t.Skip("this computer has no setsid")
 	}
 	client, run := app(t, pod("web-1", time.Hour))
 	survived := filepath.Join(t.TempDir(), "survived")

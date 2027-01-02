@@ -39,6 +39,9 @@ stderr 'Error: the command was stopped'
 
 ! exec larakube app output shop.example.com --run gone
 stderr 'web has no such run'
+exec larakube app output shop.example.com --run gone --output json
+stdout '"state": "lost"'
+stdout '"reason": "web has no such run'
 
 # What is missing is said
 ! exec larakube app run shop.example.com
