@@ -89,6 +89,8 @@ make lint
 | `internal/record` | What is kept about an installed app, and which addresses are taken. Not used by a command yet |
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
+| `internal/releases` | Downloads an app's package and checks its signature and files. Not used by a command yet |
+| `internal/space` | Checks that an app fits in a renter's plan. Not used by a command yet |
 | `internal/render` | Turning a package into Kubernetes objects. Not used by a command yet |
 | `internal/runs` | Running a command inside an app |
 | `internal/settings` | The settings someone added to an app |
