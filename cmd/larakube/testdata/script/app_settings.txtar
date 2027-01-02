@@ -1,0 +1,34 @@
+# The settings someone added, without their values
+exec larakube app settings blog.example.com
+cmp stdout names.txt
+! stderr .
+
+# With values, but a secret stays a secret. One that could disturb the terminal is quoted
+exec larakube app settings blog.example.com --show-values
+cmp stdout values.txt
+
+exec larakube app settings blog.example.com --show-values -o json
+stdout '"value": "hello@example.com"'
+stdout '"label": "Time limit"'
+! stdout hunter2
+
+-- names.txt --
+NAME            VALUE
+MAIL_FROM       not shown
+MAIL_PASSWORD   secret
+NOTE            not shown
+-- values.txt --
+NAME            VALUE
+MAIL_FROM       hello@example.com
+MAIL_PASSWORD   secret
+NOTE            "one\ntwo"
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"blog\",\"instance\":\"blog-example-com\",\"host\":\"blog.example.com\",\"namespace\":\"mine\",\"spec_configmap\":\"web-app-spec-blog-example-com\"}]"
+}}
+-- server/api/v1/namespaces/mine/configmaps/web-app-spec-blog-example-com.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {"spec.yaml": "settings:\n  - key: LIMIT\n    label: Time limit\n    default: 300\n"}}
+-- server/api/v1/namespaces/mine/configmaps/web-custom-blog-example-com.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {"MAIL_FROM": "hello@example.com", "NOTE": "one\ntwo"}}
+-- server/api/v1/namespaces/mine/secrets/web-custom-blog-example-com.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {"MAIL_PASSWORD": "hunter2"}}

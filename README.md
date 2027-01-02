@@ -48,6 +48,8 @@ $ larakube app limits git.example.com
 
 `larakube app logs git.example.com` prints the newest lines of the app. `--part worker` picks another part, and `--previous` reads the run before the last restart. Values on lines that name a password, token or key are hidden.
 
+`larakube app settings git.example.com` lists the settings someone added to an app. `--show-values` also shows their values, except those kept as secrets.
+
 `larakube app restart git.example.com` gives each part new copies, one part at a time, and waits until they are ready. `larakube app pause` stops the app and its scheduled jobs to free memory, and `larakube app resume` brings them back as they were. None of them touches the app's data.
 
 `larakube app run git.example.com -- <command>` runs a command inside the app and prints what it says. The command belongs to the app's own container, so it goes on when you close the program or lose your connection. `--detach` starts it and returns at once. `larakube app output git.example.com --run <id>` reads it again, for about two hours or until the app restarts, and `larakube app cancel git.example.com --run <id>` stops it.

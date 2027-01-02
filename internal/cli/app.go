@@ -50,6 +50,7 @@ func newAppCommand(client clientFunc, ask askFunc) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newAppListCommand(client, &namespace), newAppStatusCommand(app), newAppLogsCommand(app), newAppLimitsCommand(app),
+		newAppSettingsCommand(app),
 		newAppPauseCommand(app, ask), newAppResumeCommand(app), newAppRestartCommand(app),
 		newAppRunCommand(app), newAppOutputCommand(app), newAppCancelCommand(app),
 	)
