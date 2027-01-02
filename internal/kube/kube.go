@@ -10,11 +10,14 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	_ "k8s.io/client-go/plugin/pkg/client/auth" // sign-in helpers that managed clusters name in a kubeconfig
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/remotecommand"
 	metrics "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -44,6 +47,8 @@ type Client struct {
 	Metrics metrics.Interface
 	// Objects reaches the kinds that Kubernetes doesn't have of its own.
 	Objects dynamic.Interface
+	// Kinds knows every kind this server has. It asks the server when it is first used.
+	Kinds meta.RESTMapper
 	// Server is its name in the kubeconfig. It is empty when the program runs inside the cluster.
 	Server string
 	config *rest.Config
@@ -56,6 +61,8 @@ func NewClient(opts Options) (*Client, error) {
 		return nil, fmt.Errorf("load the kubeconfig: %w", err)
 	}
 	config.Timeout = requestTimeout
+	// As many as kubectl sends. The library's own limit makes installing an app wait for itself.
+	config.QPS, config.Burst = 50, 300
 
 	client, err := kubernetes.NewForConfig(config)
 	if err != nil {
@@ -78,7 +85,7 @@ func NewClient(opts Options) (*Client, error) {
 		}
 	}
 
-	return &Client{Interface: client, Metrics: usage, Objects: objects, Server: server, config: config}, nil
+	return &Client{Interface: client, Metrics: usage, Objects: objects, Kinds: restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(client.Discovery())), Server: server, config: config}, nil
 }
 
 // Exec runs a program in a container, as kubectl exec does, and writes what it prints to out.

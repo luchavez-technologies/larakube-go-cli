@@ -75,6 +75,7 @@ make lint
 | `cmd/larakube` | The program's entry point |
 | `internal/appspec` | Reading an app's package. Not used by a command yet |
 | `internal/cli` | Commands: flags, arguments and output |
+| `internal/apply` | Gives a server an app's objects, checked first, and removes what an update left behind. Not used by a command yet |
 | `internal/commons` | A database, a Valkey space and storage for one app, each with its own login, and the choice of which shared service it gets. Not used by a command yet |
 | `internal/health` | How the parts of an app are doing |
 | `internal/kube` | The connection to a server |
