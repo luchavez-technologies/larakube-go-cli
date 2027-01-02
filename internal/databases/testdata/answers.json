@@ -1,0 +1,23 @@
+[
+    {
+        "engine": "postgres",
+        "sql": "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'web_blog') THEN CREATE ROLE \"web_blog\" LOGIN PASSWORD '0123456789abcdef0123456789abcdef'; END IF; END $$;\nALTER ROLE \"web_blog\" PASSWORD '0123456789abcdef0123456789abcdef';\nSELECT 'CREATE DATABASE \"web_blog\" OWNER \"web_blog\"' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'web_blog')\\gexec\nALTER DATABASE \"web_blog\" OWNER TO \"web_blog\";\nGRANT ALL PRIVILEGES ON DATABASE \"web_blog\" TO \"web_blog\";\n\\connect \"web_blog\"\nALTER SCHEMA public OWNER TO \"web_blog\";",
+        "address": "postgresql://web_blog:0123456789abcdef0123456789abcdef@postgres.larakube-plex.svc.cluster.local:5432/web_blog",
+        "extra": "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'web_blog') THEN CREATE ROLE \"web_blog\" LOGIN; END IF; END $$;\nSELECT 'CREATE DATABASE \"web_audit_blog\" OWNER \"web_blog\"' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'web_audit_blog')\\gexec\nALTER DATABASE \"web_audit_blog\" OWNER TO \"web_blog\";\nGRANT ALL PRIVILEGES ON DATABASE \"web_audit_blog\" TO \"web_blog\";\n\\connect \"web_audit_blog\"\nALTER SCHEMA public OWNER TO \"web_blog\";",
+        "admin": "psql -U postgres -v ON_ERROR_STOP=1"
+    },
+    {
+        "engine": "mysql",
+        "sql": "CREATE DATABASE IF NOT EXISTS `web_blog` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nCREATE USER IF NOT EXISTS 'web_blog'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef';\nALTER USER 'web_blog'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef';\nGRANT ALL PRIVILEGES ON `web_blog`.* TO 'web_blog'@'%';\nFLUSH PRIVILEGES;",
+        "address": "mysql://web_blog:0123456789abcdef0123456789abcdef@mysql.larakube-plex.svc.cluster.local:3306/web_blog",
+        "extra": "",
+        "admin": "mysql -uroot -p\"$MYSQL_ROOT_PASSWORD\""
+    },
+    {
+        "engine": "mariadb",
+        "sql": "CREATE DATABASE IF NOT EXISTS `web_blog` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nCREATE USER IF NOT EXISTS 'web_blog'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef';\nALTER USER 'web_blog'@'%' IDENTIFIED BY '0123456789abcdef0123456789abcdef';\nGRANT ALL PRIVILEGES ON `web_blog`.* TO 'web_blog'@'%';\nFLUSH PRIVILEGES;",
+        "address": "mysql://web_blog:0123456789abcdef0123456789abcdef@mariadb.larakube-plex.svc.cluster.local:3306/web_blog",
+        "extra": "",
+        "admin": "mariadb -uroot -p\"$MYSQL_ROOT_PASSWORD\""
+    }
+]

@@ -76,15 +76,20 @@ func NewClient(opts Options) (*Client, error) {
 
 // Exec runs a program in a container, as kubectl exec does, and writes what it prints to out.
 func (c *Client) Exec(ctx context.Context, pod *corev1.Pod, container string, command []string, out io.Writer) error {
+	return c.ExecWith(ctx, pod, container, command, nil, out, io.Discard)
+}
+
+// ExecWith does the same with something for the program to read, and keeps what it complains about apart.
+func (c *Client) ExecWith(ctx context.Context, pod *corev1.Pod, container string, command []string, in io.Reader, out, complaints io.Writer) error {
 	address := c.CoreV1().RESTClient().Post().Resource("pods").Namespace(pod.Namespace).Name(pod.Name).SubResource("exec").
-		VersionedParams(&corev1.PodExecOptions{Container: container, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
+		VersionedParams(&corev1.PodExecOptions{Container: container, Command: command, Stdin: in != nil, Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
 
 	executor, err := remotecommand.NewWebSocketExecutor(c.config, "GET", address.String())
 	if err != nil {
 		return err
 	}
 
-	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: out, Stderr: io.Discard})
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: in, Stdout: out, Stderr: complaints})
 }
 
 func loader(opts Options) clientcmd.ClientConfig {

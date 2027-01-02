@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +54,14 @@ func Open(ctx context.Context, client kubernetes.Interface) (*Vault, error) {
 	}
 
 	return nil, nil
+}
+
+// Installed says whether the server has a vault, even one that isn't set up. Where there is one, it alone sets
+// the passwords of the shared databases.
+func Installed(ctx context.Context, client kubernetes.Interface) (bool, error) {
+	apps, err := registry.List(ctx, client, namespace)
+
+	return slices.ContainsFunc(apps, func(app registry.App) bool { return app.Name == appName }), err
 }
 
 // Put stores one value, over an older one with the same key.
