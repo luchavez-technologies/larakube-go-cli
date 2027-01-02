@@ -79,6 +79,7 @@ make lint
 | `internal/kube` | The connection to a server |
 | `internal/lifecycle` | Pausing, resuming and restarting an app |
 | `internal/limits` | How much an app may use |
+| `internal/logins` | Making the passwords and keys an app needs. Not used by a command yet |
 | `internal/logs` | What an app printed |
 | `internal/parts` | What an app is made of |
 | `internal/redact` | Hides passwords in what an app printed |
