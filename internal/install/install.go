@@ -73,6 +73,11 @@ func (s Server) Run(ctx context.Context, spec *appspec.Spec, wanted render.Insta
 	if wanted.CertResolver, err = s.checkAddresses(ctx, spec, wanted, before != nil); err != nil {
 		return app, err
 	}
+	if before != nil && critical(spec) {
+		if err := s.healthy(ctx, before.Applied); err != nil {
+			return app, err
+		}
+	}
 
 	report("Preparing its settings and logins")
 	if err := s.prepare(ctx, spec, wanted, namespace); err != nil {
@@ -107,6 +112,12 @@ func (s Server) Run(ctx context.Context, spec *appspec.Spec, wanted render.Insta
 	if err := s.start(ctx, spec, wanted.Instance, namespace, objects, report); err != nil {
 		return app, err
 	}
+	if critical(spec) {
+		report("Waiting until it runs")
+		if err := s.settle(ctx, record.Created(objects, namespace)); err != nil {
+			return app, err
+		}
+	}
 
 	return app, s.remember(ctx, spec, wanted, app, before, objects)
 }
@@ -115,8 +126,8 @@ func (s Server) Run(ctx context.Context, spec *appspec.Spec, wanted render.Insta
 func possible(spec *appspec.Spec, wanted render.Install) error {
 	reason := ""
 	switch {
-	case len(spec.Provides) > 0:
-		reason = "other apps use it"
+	case startsSpecially(spec):
+		reason = "other apps use it, and it needs first steps of its own"
 	case spec.NeedsSignIn():
 		reason = "it needs sign-in before it starts"
 	case len(spec.NeedsApps()) > 0:

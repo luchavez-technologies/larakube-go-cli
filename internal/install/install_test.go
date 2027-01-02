@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -295,4 +297,43 @@ func TestARentersOwnBrowser(t *testing.T) {
 	if s.applied["Deployment blog-browser-main"] == nil || s.applied["Service blog-browser-main"] == nil {
 		t.Error("the browser was not started")
 	}
+}
+
+func part(ready int32) *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "blog-main", Namespace: "apps"},
+		Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: ready, AvailableReplicas: ready},
+	}
+}
+
+// An app that a whole server leans on is only updated when it works, and has to work afterwards.
+func TestCriticalApps(t *testing.T) {
+	t.Parallel()
+	vpn := pack(t, blog+"provides: {vpn: {}}\n", web)
+	s := newServer(part(1))
+	if _, err := s.Run(t.Context(), vpn, main(), quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Client.AppsV1().Deployments("apps").UpdateStatus(t.Context(), part(0), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	clear(s.applied)
+	if _, err := s.Run(t.Context(), vpn, main(), quiet); err == nil || !strings.Contains(err.Error(), "0 of 1 copies") || len(s.applied) > 0 {
+		t.Errorf("err = %v, applied %v", err, s.applied)
+	}
+}
+
+func TestACriticalAppThatDoesNotStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(part(0))
+		app, err := s.Run(t.Context(), pack(t, blog+"provides: {vpn: {}}\n", web), main(), quiet)
+		if err == nil || !strings.Contains(err.Error(), "blog-main was not ready after 5m0s") {
+			t.Errorf("err = %v", err)
+		}
+		if _, details, err := record.Load(t.Context(), s.Client, "apps", app.Record); err != nil || details != nil {
+			t.Errorf("it was written down as installed: %v, err = %v", details, err)
+		}
+	})
 }
