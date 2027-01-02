@@ -1,4 +1,4 @@
-// Package registry reads the list of apps installed on a server.
+// Package registry reads and changes the list of apps installed on a server.
 package registry
 
 import (
