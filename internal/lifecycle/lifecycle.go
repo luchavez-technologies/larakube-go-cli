@@ -38,6 +38,9 @@ const (
 	noRoomFor = 10 * time.Second
 )
 
+// ErrPaused means a restart had nothing to do, because every part of the app is paused.
+var ErrPaused = errors.New("is paused: resume it instead")
+
 // Change is what happened to one part.
 type Change string
 
@@ -112,7 +115,7 @@ func Restart(ctx context.Context, client kubernetes.Interface, app registry.App,
 		done = append(done, result(part, Restarted)(restartPart(ctx, client, part, timeout, report)))
 	}
 	if !slices.ContainsFunc(done, func(p Part) bool { return p.Change != Unchanged }) {
-		return done, fmt.Errorf("%s is paused: resume it instead", app.Label())
+		return done, fmt.Errorf("%s %w", app.Label(), ErrPaused)
 	}
 
 	return done, failures(done, "restart")

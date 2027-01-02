@@ -50,6 +50,8 @@ $ larakube app limits git.example.com
 
 `larakube app settings git.example.com` lists the settings someone added to an app. `--show-values` also shows their values, except those kept as secrets.
 
+`larakube app set git.example.com < changes.json` changes them and restarts the app. The file says what to set, what to keep as a secret and what to remove: `{"set": {"MAIL_FROM": "hello@example.com"}, "secret": {"MAIL_PASSWORD": "..."}, "unset": ["OLD_NAME"]}`. Secrets of your own apps also go to the server's OpenBao, when it has one.
+
 `larakube app restart git.example.com` gives each part new copies, one part at a time, and waits until they are ready. `larakube app pause` stops the app and its scheduled jobs to free memory, and `larakube app resume` brings them back as they were. None of them touches the app's data.
 
 `larakube app run git.example.com -- <command>` runs a command inside the app and prints what it says. The command belongs to the app's own container, so it goes on when you close the program or lose your connection. `--detach` starts it and returns at once. `larakube app output git.example.com --run <id>` reads it again, for about two hours or until the app restarts, and `larakube app cancel git.example.com --run <id>` stops it.
@@ -81,6 +83,8 @@ make lint
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
 | `internal/runs` | Running a command inside an app |
+| `internal/settings` | The settings someone added to an app |
+| `internal/vault` | The server's own OpenBao |
 
 [`AGENTS.md`](AGENTS.md) has the rules for changing it, for people and AI tools alike. The reasons are in [`docs/decisions`](docs/decisions).
 

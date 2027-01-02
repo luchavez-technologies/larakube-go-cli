@@ -1,0 +1,50 @@
+# The values come in through standard input and are not repeated anywhere
+stdin changes.json
+exec larakube app set blog.example.com
+cmp stdout done.txt
+stderr '^Saving MAIL_FROM, MAIL_PASSWORD, OLD$'
+! stderr 'hunter2|hello@'
+
+stdin changes.json
+exec larakube app set blog.example.com -o json
+stdout '"change": "restarted"'
+! stdout hunter2
+
+# Something in the wrong place is refused without repeating it
+stdin misplaced.json
+! exec larakube app set blog.example.com
+stderr 'the changes are not written as'
+! stderr hunter2
+
+stdin empty.json
+! exec larakube app set blog.example.com
+stderr 'there is nothing to change'
+
+# It reads the changes from standard input, so it can't ask which app
+stdin changes.json
+! exec larakube app set
+stderr 'accepts 1 arg'
+
+-- changes.json --
+{"set": {"MAIL_FROM": "hello@example.com"}, "secret": {"MAIL_PASSWORD": "hunter2"}, "unset": ["OLD"]}
+-- misplaced.json --
+{"MAIL_PASSWORD": "hunter2"}
+-- empty.json --
+{}
+-- done.txt --
+PART   RESULT      REASON
+web    Restarted   -
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"blog\",\"instance\":\"blog-example-com\",\"host\":\"blog.example.com\",\"namespace\":\"mine\",\"spec_configmap\":\"web-app-spec-blog-example-com\"}]"
+}}
+-- server/api/v1/namespaces/mine/configmaps/web-app-spec-blog-example-com.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {"meta.json": "{\"appliedResources\":[{\"kind\":\"Deployment\",\"name\":\"web-blog-example-com\"}]}"}}
+-- server/api/v1/namespaces/mine/configmaps/web-custom-blog-example-com.json --
+{"kind": "ConfigMap", "apiVersion": "v1"}
+-- server/api/v1/namespaces/mine/secrets/web-custom-blog-example-com.json --
+{"kind": "Secret", "apiVersion": "v1"}
+-- server/apis/apps/v1/namespaces/mine/deployments/web-blog-example-com.json --
+{"kind": "Deployment", "apiVersion": "apps/v1", "metadata": {"name": "web-blog-example-com"},
+ "spec": {"replicas": 1, "template": {"spec": {"containers": [{"name": "app"}]}}},
+ "status": {"replicas": 1, "updatedReplicas": 1, "availableReplicas": 1}}

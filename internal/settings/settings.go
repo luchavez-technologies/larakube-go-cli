@@ -1,4 +1,4 @@
-// Package settings reads the values an app's owner added to it. The app gets them as environment variables.
+// Package settings reads and changes the values an app's owner added to it. The app gets them as environment variables.
 package settings
 
 import (
@@ -18,7 +18,7 @@ import (
 )
 
 // ErrNoPackage means the app has no record of what it was made from, so where its settings are isn't known.
-var ErrNoPackage = errors.New("this app was not installed from a package, so it has no settings to show")
+var ErrNoPackage = errors.New("this app was not installed from a package, so it has no settings of its own")
 
 // Setting is one value the owner added.
 type Setting struct {
