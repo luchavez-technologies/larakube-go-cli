@@ -3,9 +3,7 @@ package commons
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 
+	"github.com/luchavez-technologies/larakube-go-cli/internal/awssign"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/lifecycle"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
 )
@@ -315,23 +314,9 @@ func (s Server) tryKey(ctx context.Context, pod *corev1.Pod, login StorageLogin,
 	return nil
 }
 
-// sign makes an address that lists one file of a bucket, as Amazon's version 4 signatures describe.
+// sign makes an address that lists one file of a bucket.
 func (k storageKey) sign(host, bucket string, now time.Time) string {
-	moment := now.UTC().Format("20060102T150405Z")
-	day := moment[:8]
-	scope := day + "/us-east-1/s3/aws4_request"
-	query := url.Values{
-		"X-Amz-Algorithm": {"AWS4-HMAC-SHA256"}, "X-Amz-Credential": {k.id + "/" + scope}, "X-Amz-Date": {moment}, "X-Amz-Expires": {"60"},
-		"X-Amz-SignedHeaders": {"host"}, "list-type": {"2"}, "max-keys": {"1"},
-	}.Encode()
-	request := sha256.Sum256([]byte("GET\n/" + bucket + "\n" + query + "\nhost:" + host + "\n\nhost\nUNSIGNED-PAYLOAD"))
+	address := url.URL{Scheme: "http", Host: host, Path: "/" + bucket, RawQuery: url.Values{"list-type": {"2"}, "max-keys": {"1"}}.Encode()}
 
-	signature := []byte("AWS4" + k.secret)
-	for _, part := range []string{day, "us-east-1", "s3", "aws4_request", "AWS4-HMAC-SHA256\n" + moment + "\n" + scope + "\n" + hex.EncodeToString(request[:])} {
-		sum := hmac.New(sha256.New, signature)
-		sum.Write([]byte(part))
-		signature = sum.Sum(nil)
-	}
-
-	return "http://" + host + "/" + bucket + "?" + query + "&X-Amz-Signature=" + hex.EncodeToString(signature)
+	return awssign.Key{ID: k.id, Secret: k.secret}.Get(address, "us-east-1", "s3", now)
 }
