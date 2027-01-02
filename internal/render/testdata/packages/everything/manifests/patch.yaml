@@ -1,0 +1,20 @@
+kind: Deployment
+metadata: {name: "${name}", annotations: {added: "yes"}}
+spec:
+  replicas: 2
+  template:
+    spec:
+      initContainers: [{name: second, image: x}]
+      containers:
+        - name: web
+          env: [{name: A, value: "2"}, {name: C, value: "3"}, {name: PASSWORD, value: plain}]
+          envFrom: [{configMapRef: {name: "${defaults_configmap}"}}, {secretRef: {name: another}}]
+          volumeMounts: [{name: other, mountPath: /data}, {name: tmp, mountPath: /tmp}]
+          resources: {limits: {cpu: 500m}}
+          command: [run]
+        - {name: third, image: y}
+      volumes:
+        - {name: data, persistentVolumeClaim: {readOnly: true}}
+        - {name: extra, projected: {sources: [{configMap: {name: changed, items: [{path: b}, {key: c}]}}, {secret: {optional: true}}, {downwardAPI: {items: []}}]}}
+        - {name: tmp, emptyDir: {medium: Memory}}
+        - {name: new, hostPath: {path: /x}}

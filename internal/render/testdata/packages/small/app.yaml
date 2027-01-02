@@ -1,0 +1,73 @@
+# Has no parts of its own name, a range of ports, and one manifest for each kind of condition.
+schema: 1
+name: Small
+slug: small
+version: 2026-01-02
+namespace: shared
+inputs:
+  - {key: mode, type: select, default: full, options: [full, "it's", "0", "false", ""]}
+  - {key: count, type: number, default: 3, options: ["3.0", "x", " 3"]}
+  - {key: on, type: toggle, default: true}
+  - {key: nothing, default: null}
+  - {key: a.b, default: dotted}
+env: {ONLY: one}
+requires:
+  database: {engines: [sqlite]}
+  search: {}
+ports:
+  - {name: a-verylo-name, protocol: udp, range: "50000-50003", component: small}
+  - {name: bad-range, protocol: udp, range: "50000", component: small}
+manifests:
+  - {file: manifests/main.yaml}
+  - file: manifests/when-1.yaml
+    when: "inputs.mode == 'full'"
+  - file: manifests/when-2.yaml
+    when: "inputs.mode == \"full\" && inputs.on"
+  - file: manifests/when-3.yaml
+    when: "inputs.mode != 'full' && inputs.mode != 'a && b'"
+  - file: manifests/when-4.yaml
+    when: "inputs.mode == 'it\\'s'"
+  - file: manifests/when-5.yaml
+    when: "inputs.mode"
+  - file: manifests/when-6.yaml
+    when: "! inputs.mode"
+  - file: manifests/when-7.yaml
+    when: "inputs.mode == false"
+  - file: manifests/when-8.yaml
+    when: "inputs.mode == true"
+  - file: manifests/when-9.yaml
+    when: "inputs.count == 3"
+  - file: manifests/when-10.yaml
+    when: "inputs.count != 3.0"
+  - file: manifests/when-11.yaml
+    when: "inputs.count == '3'"
+  - file: manifests/when-12.yaml
+    when: "inputs.count == true"
+  - file: manifests/when-13.yaml
+    when: "inputs.on == 1"
+  - file: manifests/when-14.yaml
+    when: "inputs.on == '1'"
+  - file: manifests/when-15.yaml
+    when: "inputs.on == 'true'"
+  - file: manifests/when-16.yaml
+    when: "inputs.nothing == null"
+  - file: manifests/when-17.yaml
+    when: "inputs.nothing != null"
+  - file: manifests/when-18.yaml
+    when: "inputs.nothing == ''"
+  - file: manifests/when-19.yaml
+    when: "inputs.nothing == false"
+  - file: manifests/when-20.yaml
+    when: "inputs.missing.deep"
+  - file: manifests/when-21.yaml
+    when: "inputs.a.b == 'dotted'"
+  - file: manifests/when-27.yaml
+    when: "cluster.type == 'vps'"
+  - file: manifests/when-28.yaml
+    when: "cluster.provider != 'do'"
+  - file: manifests/when-29.yaml
+    when: "cluster.has_database && !cluster.has_search"
+  - file: manifests/when-30.yaml
+    when: "requires.database.enabled && requires.database.engine == 'sqlite'"
+  - file: manifests/when-31.yaml
+    when: "requires.search.source == 'external'"

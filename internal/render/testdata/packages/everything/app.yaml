@@ -1,0 +1,96 @@
+# Uses every feature a package can have. Its answers are in ../../answers.jsonl.
+schema: 1
+name: Every Thing
+slug: every-thing
+version: 1.0
+credentials_token: logins
+images:
+  web: {repository: ghcr.io/example/web, tag: 1.20, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+  plain: {repository: ghcr.io/example/plain}
+inputs:
+  - {key: mode, type: select, default: full, options: [full, "it's", "0", "false", ""]}
+  - {key: count, type: number, default: 3}
+  - {key: ratio, type: number, default: 1.50}
+  - {key: on, type: toggle, default: true}
+  - {key: off, type: toggle, default: false}
+  - {key: nothing, type: text, default: null}
+  - {key: name.with.dots, type: text, default: dotted}
+  - {key: owner, type: text}
+settings:
+  - {key: FROM_SETTING, default: setting}
+  - {key: BOTH, default: setting}
+  - {key: NO_DEFAULT}
+env:
+  BOTH: env
+  FLAG: true
+  NUMBER: 42
+  HALF: 0.5
+  WHOLE: 2.0
+  ZEROS: 0644
+  EMPTY:
+  ADDRESS: https://example.com/a?b=1&c=<2>
+  ODD: "tab\tquote\" back\\slash \u007F \u0001 \b\f\r\n é 漢 😀 \u2028"
+secrets:
+  - {name: app-secret, kind: hex}
+  - {key: by-key}
+requires:
+  app: oidc_provider
+  database: {engines: [mysql, postgres], extra: [audit-log, reports, audit-log]}
+  postgres: {source: external}
+  mariadb: {}
+  mysql: {}
+  meilisearch: {}
+  redis: {source: commons}
+  s3: {buckets: [Media_Files, {name: backups, public: true}, {name: ""}]}
+  headless_chrome: {optional: true}
+  something_else: {}
+  not_asked:
+components:
+  - {name: web, resources: {requests: {memory: 64Mi}}}
+  - {name: worker}
+  - {name: ""}
+hosts:
+  - {port: 8080, paths: [/, {path: /socket, port: 9000}, {port: 7000}], middlewares: ["${name}-headers", "${name}-headers", "", "other-${instance}"]}
+  - {prefix: files, subdomain: true, port: 9001, service: worker}
+  - {prefix: files, subdomain: true}
+  - {prefix: same}
+  - {prefix: own, subdomain: true}
+  - {prefix: never, subdomain: true, when: inputs.off}
+  - {prefix: one, subdomain: true, paths: /only}
+wiring:
+  vpn: {middleware_name: "${name}-people-${instance}"}
+white_label: {default_app_name: White, default_logo_url: https://example.com/logo.png}
+backup:
+  volumes: [{claim: data, size: 5Gi}, {claim: cache}, {size: 1Gi}]
+ports:
+  - {name: game, protocol: udp, port: 7777, component: worker, preserve_client_ip: true}
+  - {name: game-tcp, protocol: TCP, port: 7777, target_port: 7000, component: worker}
+  - {name: voice, protocol: tcp, port: 6000, component: web}
+  - {name: nowhere, protocol: tcp, component: web}
+setup:
+  - not a step
+  - {name: no path, method: get}
+  - name: First user
+    method: post
+    path: /api/users/${instance}
+    headers: {X-Zed: "${input:owner}", Accept: application/json, X-Number: 5}
+    auth: {scheme: Basic, secret_key: admin-password, username: admin}
+    body:
+      zebra: "${host}"
+      apple: [1, 2.5, 3.0, true, null, "$${kept}", "a/b <c> & é 😀"]
+      nested: {empty: {}, none: [], deep: {b: 1, a: 2}}
+      "quoted \"key\"/": x
+    skip_when: {method: get, path: "/api/users?q=${host}", status: 200, json_path: data.total, equals: 1, body: {q: "${name}"}}
+  - name: Second
+    method: PUT
+    path: /x
+    component: worker
+    port: 9001
+    auth: {scheme: header, secret_key: api.key, header: X-Key}
+    skip_when: {method: GET, path: /y, contains: "${name}", equals: {b: 1, a: [x]}}
+  - {name: Third, method: PUT, path: /z, port: 8080, body: just text, auth: {scheme: bearer}, skip_when: {method: GET}}
+  - {name: Fourth, method: PUT, path: /z, port: 8081, body: {}, auth: {scheme: bearer, secret_key: admin-password}}
+manifests:
+  - {file: manifests/main.yaml}
+  - {file: manifests/patch.yaml, patch: true, when: "inputs.on"}
+  - {file: manifests/off.yaml, when: "!inputs.on"}

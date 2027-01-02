@@ -73,6 +73,7 @@ make lint
 | Folder | Holds |
 |---|---|
 | `cmd/larakube` | The program's entry point |
+| `internal/appspec` | Reading an app's package. Not used by a command yet |
 | `internal/cli` | Commands: flags, arguments and output |
 | `internal/health` | How the parts of an app are doing |
 | `internal/kube` | The connection to a server |
@@ -82,6 +83,7 @@ make lint
 | `internal/parts` | What an app is made of |
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
+| `internal/render` | Turning a package into Kubernetes objects. Not used by a command yet |
 | `internal/runs` | Running a command inside an app |
 | `internal/settings` | The settings someone added to an app |
 | `internal/vault` | The server's own OpenBao |

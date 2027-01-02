@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${name}
+  namespace: ${namespace}
+  labels:
+    ${labels_yaml}
+    long: a-value-that-is-far-longer-than-the-sixty-three-characters-a-label-can-have
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &pods
+      app: ${name}
+      long: a-value-that-is-far-longer-than-the-sixty-three-characters._-_.tail-of-it
+  template:
+    metadata:
+      labels: *pods
+    spec:
+      initContainers:
+        - {name: prepare, image: "${image:plain}", envFrom: [{secretRef: {name: "${credentials_secret}"}}]}
+      containers:
+        - name: web
+          image: ${image:web}
+          ports: [{name: http, containerPort: 8080}, {name: old, containerPort: 6000, protocol: tcp}]
+          env:
+            - {name: A, value: "1"}
+            - {name: B, value: "${requires.database.url}"}
+            - {name: PASSWORD, valueFrom: {secretKeyRef: {name: "${requires.database.credentials_secret}", key: "${requires.database.password_secret_key}"}}}
+          envFrom: [{configMapRef: {name: "${defaults_configmap}"}}]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: data, mountPath: /more, subPath: more}
+          resources: {requests: {memory: 64Mi, cpu: 1}, limits: {memory: 128Mi}}
+        - {name: helper, image: "${image:plain}"}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: "${volume:data.name}"}}
+        - {name: extra, projected: {sources: [{configMap: {name: one, items: [{key: a}]}}, {secret: {name: two}}]}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: "worker-${instance}", namespace: "${namespace}"}
+spec:
+  template:
+    spec:
+      containers: [{name: worker, image: "${image:plain}", ports: [{name: inside, containerPort: 7000}], env: [{name: N, value: "${input:count} ${input:ratio} ${input:on} ${input:off} ${input:nothing}"}]}]
+---
+
+---
+apiVersion: v1
+kind: Service
+metadata: {name: "${name}", annotations: {note: "${input:owner}"}}
+spec:
+  selector: {app: a-value-that-is-far-longer-than-the-sixty-three-characters-a-label-can-have}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ${name}-own
+  annotations:
+    ${ingress.annotations_yaml}
+spec: {rules: [{host: "${hosts.own}"}, {http: {paths: []}}]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: "${name}-facts"}
+data:
+  script.sh: |
+    echo "$${HOME} $HOME ${name}"
+    # ${host}
+  folded: >-
+    one
+    two
+
+    three
+  date: 2026-12-31
+  services: |
+    ${requires.database.host} ${requires.database.port} ${requires.database.engine} ${requires.database.user} ${requires.database.password_secret_name}
+    ${requires.database.extra.audit-log} ${requires.database.extra.reports} ${requires.database.ssl_mode} ${requires.database.ssl_enabled}
+    ${requires.postgres.url} ${requires.postgres.host} ${requires.postgres.credentials_secret} ${requires.postgres.ssl_enabled}
+    ${requires.mysql.url} ${requires.mysql.host} ${requires.mysql.port}
+    ${requires.mariadb.url} ${requires.mariadb.credentials_secret} ${requires.mariadb.password_secret_key}
+    ${requires.meilisearch.url} ${requires.meilisearch.index_prefix} ${requires.meilisearch.credentials_secret} ${requires.meilisearch.engine}
+    ${requires.redis.url} ${requires.redis.db_index} ${requires.redis.credentials_secret}
+    ${requires.s3.url} ${requires.s3.public_url} ${requires.s3.bucket} ${requires.s3.buckets.Media_Files} ${requires.s3.buckets.backups} ${requires.s3.region}
+    ${requires.headless_chrome.url} ${requires.something_else.engine} ${requires.something_else.host} ${requires.something_else.url}
+  names: |
+    ${app.slug} ${app.version} ${custom_env_configmap} ${smtp_secret} ${oidc_secret} ${secret:app-secret.name} ${secret:by-key.name}
+    ${components.web.memory} ${components.web.cpu} ${components.worker.memory} ${white_label.app_name} ${white_label.logo_url}
+    ${volume:data.size} ${volume:cache.name} ${volume:cache.size} ${volume:storage.size} ${hosts.files} ${hosts.same} ${hosts.every-thing}
+    ${wiring.vpn.middleware} ${wiring.forward_auth.middleware} ${plex.namespace}
