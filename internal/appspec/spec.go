@@ -5,6 +5,7 @@ package appspec
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,7 +39,9 @@ type Spec struct {
 	// Defaults is what the app reads from its environment unless an owner says otherwise.
 	Defaults map[string]string
 
-	dir              *os.Root
+	raw              []byte
+	files            fs.FS
+	close            func() error
 	wiring           map[string]any
 	credentialsToken string
 	vpsOnly          bool
@@ -65,24 +68,65 @@ func Open(dir string) (*Spec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the package: %w", err)
 	}
-	raw, err := root.ReadFile("app.yaml")
-	if err == nil {
-		var spec *Spec
-		if spec, err = parse(raw); err == nil {
-			spec.dir = root
-
-			return spec, nil
-		}
+	spec, err := read(root.FS())
+	if err != nil {
+		return nil, fmt.Errorf("read the package in %s: %w", filepath.Base(dir), errors.Join(err, root.Close()))
 	}
+	spec.close = root.Close
 
-	return nil, fmt.Errorf("read the package in %s: %w", filepath.Base(dir), errors.Join(err, root.Close()))
+	return spec, nil
+}
+
+// FromFiles reads a package that is already in memory, such as the one kept beside an installed app.
+func FromFiles(files map[string]string) (*Spec, error) {
+	return read(memory(files))
+}
+
+func read(files fs.FS) (*Spec, error) {
+	raw, err := fs.ReadFile(files, "app.yaml")
+	if err != nil {
+		return nil, err
+	}
+	spec, err := parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	spec.raw, spec.files, spec.close = raw, files, func() error { return nil }
+
+	return spec, nil
 }
 
 // Close lets go of the package's folder.
-func (s *Spec) Close() error { return s.dir.Close() }
+func (s *Spec) Close() error { return s.close() }
 
 // ReadFile reads one of the package's own files. It never leaves the package's folder.
-func (s *Spec) ReadFile(name string) ([]byte, error) { return s.dir.ReadFile(name) }
+func (s *Spec) ReadFile(name string) ([]byte, error) { return fs.ReadFile(s.files, name) }
+
+// Files is the text of app.yaml and of every manifest it names.
+func (s *Spec) Files() (app string, manifests map[string]string, err error) {
+	manifests = map[string]string{}
+	for _, manifest := range s.Manifests {
+		raw, err := s.ReadFile(manifest.File)
+		if err != nil {
+			return "", nil, err
+		}
+		manifests[manifest.File] = string(raw)
+	}
+
+	return string(s.raw), manifests, nil
+}
+
+// SecretInputs is the questions whose answers must not be kept in the clear.
+func (s *Spec) SecretInputs() []string {
+	var keys []string
+	for _, input := range s.Inputs {
+		if input["type"] == "secret" {
+			keys = append(keys, Text(input["key"]))
+		}
+	}
+
+	return keys
+}
 
 func parse(raw []byte) (*Spec, error) {
 	var file yaml.Node

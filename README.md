@@ -82,6 +82,7 @@ make lint
 | `internal/logins` | Making the passwords and keys an app needs. Not used by a command yet |
 | `internal/logs` | What an app printed |
 | `internal/parts` | What an app is made of |
+| `internal/record` | What is kept about an installed app, and which addresses are taken. Not used by a command yet |
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
 | `internal/render` | Turning a package into Kubernetes objects. Not used by a command yet |
