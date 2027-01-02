@@ -2,14 +2,20 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
 	"github.com/rogpeppe/go-internal/testscript"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Runs the program itself, as a person or a script would. Each file in testdata/script is one story:
@@ -26,7 +32,8 @@ func TestScripts(t *testing.T) {
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
 		Setup: func(env *testscript.Env) error {
-			server := httptest.NewServer(fakeServer(filepath.Join(env.WorkDir, "server")))
+			folder := filepath.Join(env.WorkDir, "server")
+			server := httptest.NewServer(withExec(filepath.Join(env.WorkDir, "container"), fakeServer(folder)))
 			env.Defer(server.Close)
 
 			kubeconfig := filepath.Join(env.WorkDir, "kubeconfig")
@@ -73,6 +80,45 @@ func fakeServer(dir string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(encodeSecret(raw))
+	})
+}
+
+// withExec runs what a command starts in a container in a shell on this computer, and answers as a server does:
+// what it printed, then how it ended.
+func withExec(container string, next http.Handler) http.Handler {
+	upgrader := websocket.Upgrader{Subprotocols: []string{"v5.channel.k8s.io"}}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/exec") {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		const stdout, status = 1, 3
+		command := r.URL.Query()["command"]
+		process := exec.CommandContext(r.Context(), command[0], command[1:]...)
+		process.Env = append(os.Environ(), "TMPDIR="+container)
+		process.Dir = container
+		printed, err := process.Output()
+
+		ended := metav1.Status{Status: metav1.StatusSuccess}
+		var failed *exec.ExitError
+		if errors.As(err, &failed) {
+			ended = metav1.Status{Status: metav1.StatusFailure, Reason: "NonZeroExitCode", Details: &metav1.StatusDetails{
+				Causes: []metav1.StatusCause{{Type: "ExitCode", Message: strconv.Itoa(failed.ExitCode())}},
+			}}
+		}
+		answer, _ := json.Marshal(ended)
+
+		connection, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = connection.Close() }()
+		_ = connection.WriteMessage(websocket.BinaryMessage, append([]byte{stdout}, printed...))
+		_ = connection.WriteMessage(websocket.BinaryMessage, append([]byte{status}, answer...))
+		_ = connection.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 	})
 }
 

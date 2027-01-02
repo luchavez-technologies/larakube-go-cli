@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/logs"
-	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/redact"
 )
 
@@ -38,15 +37,7 @@ func newAppLogsCommand(app appFunc) *cobra.Command {
 				return fmt.Errorf("--tail is a number from 1 to %d", maxLines)
 			}
 
-			server, chosen, err := app(cmd, args)
-			if err != nil {
-				return err
-			}
-			found, err := parts.Of(cmd.Context(), server, chosen)
-			if err != nil {
-				return err
-			}
-			wanted, err := parts.Find(found, chosen, part)
+			server, chosen, wanted, err := appPart(cmd, app, args, part)
 			if err != nil {
 				return err
 			}

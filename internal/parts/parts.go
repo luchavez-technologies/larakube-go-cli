@@ -4,10 +4,12 @@ package parts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -124,6 +126,29 @@ func All(ctx context.Context, client kubernetes.Interface, app registry.App) ([]
 	}
 
 	return named, nil
+}
+
+// Copies lists the pods of a Deployment, newest first, those on their way out included.
+func Copies(ctx context.Context, client kubernetes.Interface, part Part) ([]corev1.Pod, error) {
+	deployment, err := client.AppsV1().Deployments(part.Namespace).Get(ctx, part.Name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", part.Name, err)
+	}
+	if deployment.Spec.Selector == nil {
+		return nil, errors.New(part.Name + " doesn't say which pods are its own")
+	}
+
+	pods, err := client.CoreV1().Pods(part.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: metav1.FormatLabelSelector(deployment.Spec.Selector),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the copies of %s: %w", part.Name, err)
+	}
+	slices.SortStableFunc(pods.Items, func(a, b corev1.Pod) int {
+		return b.CreationTimestamp.Compare(a.CreationTimestamp.Time)
+	})
+
+	return pods.Items, nil
 }
 
 // Amounts is a limit on memory and on processor time, as Kubernetes writes them. An empty one is not set.

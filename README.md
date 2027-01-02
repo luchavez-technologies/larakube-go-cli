@@ -50,6 +50,8 @@ $ larakube app limits git.example.com
 
 `larakube app restart git.example.com` gives each part new copies, one part at a time, and waits until they are ready. `larakube app pause` stops the app and its scheduled jobs to free memory, and `larakube app resume` brings them back as they were. None of them touches the app's data.
 
+`larakube app run git.example.com -- <command>` runs a command inside the app and prints what it says. The command belongs to the app's own container, so it goes on when you close the program or lose your connection. `--detach` starts it and returns at once. `larakube app output git.example.com --run <id>` reads it again, for about two hours or until the app restarts, and `larakube app cancel git.example.com --run <id>` stops it.
+
 With several servers in your kubeconfig, it asks which one to use. A command about one app, without an address, asks which app. A script is never asked: it gets the server in use now, and plain columns instead of a table.
 
 `--context` and `--kubeconfig` work as they do in `kubectl`. `--namespace` keeps a command to the apps in one namespace. `--output json` prints data for scripts.
@@ -76,6 +78,7 @@ make lint
 | `internal/parts` | What an app is made of |
 | `internal/redact` | Hides passwords in what an app printed |
 | `internal/registry` | The list of installed apps |
+| `internal/runs` | Running a command inside an app |
 
 [`AGENTS.md`](AGENTS.md) has the rules for changing it, for people and AI tools alike. The reasons are in [`docs/decisions`](docs/decisions).
 

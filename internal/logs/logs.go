@@ -8,7 +8,6 @@ import (
 	"io"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
@@ -53,33 +52,17 @@ func Read(ctx context.Context, client kubernetes.Interface, part parts.Part, opt
 
 // newestPod picks the newest copy. After an update that fails, that is the one with the answer.
 func newestPod(ctx context.Context, client kubernetes.Interface, part parts.Part) (*corev1.Pod, error) {
-	deployment, err := client.AppsV1().Deployments(part.Namespace).Get(ctx, part.Name, metav1.GetOptions{})
+	copies, err := parts.Copies(ctx, client, part)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", part.Name, err)
+		return nil, err
 	}
-	if deployment.Spec.Selector == nil {
-		return nil, errors.New(part.Name + " doesn't say which pods are its own")
-	}
-
-	pods, err := client.CoreV1().Pods(part.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: metav1.FormatLabelSelector(deployment.Spec.Selector),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list the copies of %s: %w", part.Name, err)
-	}
-
-	var newest *corev1.Pod
-	for i := range pods.Items {
-		pod := &pods.Items[i]
-		if pod.DeletionTimestamp == nil && (newest == nil || newest.CreationTimestamp.Before(&pod.CreationTimestamp)) {
-			newest = pod
+	for i := range copies {
+		if copies[i].DeletionTimestamp == nil {
+			return &copies[i], nil
 		}
 	}
-	if newest == nil {
-		return nil, ErrNothingRuns
-	}
 
-	return newest, nil
+	return nil, ErrNothingRuns
 }
 
 // readable names the containers that have printed something, or could have.

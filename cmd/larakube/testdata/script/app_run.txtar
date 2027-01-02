@@ -1,0 +1,81 @@
+# Apps run on Linux, and so do the scripts that start a command in one
+[windows] skip
+
+mkdir container
+
+# A person sees what the command prints, with credentials hidden
+exec larakube app run shop.example.com -- 'echo hello; echo "password: hunter2"'
+cmp stdout printed.txt
+! stderr .
+
+# Several arguments stay whole
+exec larakube app run shop.example.com -- echo 'two  spaces' '$HOME'
+stdout '^two  spaces \$HOME$'
+
+# A command that fails is a failure
+! exec larakube app run shop.example.com -- 'echo before; exit 7'
+stdout before
+stderr 'Error: the command ended with exit code 7'
+
+# A program starts it and comes back for it. Starting it again starts nothing
+exec larakube app run shop.example.com --detach --id import-1 -- 'echo ran >>ran.txt; cat ran.txt'
+! stdout .
+stderr 'larakube app output shop.example.com --run import-1'
+exec larakube app run shop.example.com --id import-1 -- 'echo ran >>ran.txt; cat ran.txt'
+stdout -count=1 ran
+exec larakube app output shop.example.com --run import-1 --output json
+stdout '"state": "ended"'
+stdout '"exit_code": 0'
+stdout '"output": "ran\\n"'
+
+# One that takes too long for its owner is stopped
+exec larakube app run shop.example.com --detach --id slow -- 'sleep 60'
+exec larakube app output shop.example.com --run slow --output json
+stdout '"state": "running"'
+stdout '"exit_code": null'
+exec larakube app cancel shop.example.com --run slow
+! exec larakube app run shop.example.com --id slow -- 'sleep 60'
+stderr 'Error: the command was stopped'
+
+! exec larakube app output shop.example.com --run gone
+stderr 'web has no such run'
+
+# What is missing is said
+! exec larakube app run shop.example.com
+stderr 'say what to run after two dashes'
+! exec larakube app run shop.example.com ls
+stderr 'say what to run after two dashes'
+! exec larakube app run shop.example.com --id ../x -- ls
+stderr 'only letters, digits and dashes'
+! exec larakube app run shop.example.com --part worker -- ls
+stderr 'has no part "worker"'
+
+# A renter's request never reaches another renter's app
+! exec larakube app run shop.example.com --namespace larakube-guest-theirs -- ls
+stderr 'no app is installed at "shop.example.com"'
+
+# A server that refuses it
+mkdir server/apis/apps/v1/namespaces/shop
+cp refused.txt server/apis/apps/v1/namespaces/shop/deployments/web-shop-example-com.status
+! exec larakube app run shop.example.com -- ls
+! stdout .
+stderr .
+
+-- refused.txt --
+403
+-- printed.txt --
+hello
+password: ••••••
+-- server/api/v1/namespaces/larakube-shared/secrets/larakube-tools-registry.json --
+{"kind": "Secret", "apiVersion": "v1", "stringData": {
+  "registry.json": "[{\"tool\":\"shop\",\"instance\":\"shop-example-com\",\"host\":\"shop.example.com\",\"namespace\":\"shop\",\"spec_configmap\":\"record\"}]"
+}}
+-- server/api/v1/namespaces/shop/configmaps/record.json --
+{"kind": "ConfigMap", "apiVersion": "v1", "data": {
+  "meta.json": "{\"appliedResources\":[{\"kind\":\"Deployment\",\"name\":\"web-shop-example-com\"}]}"
+}}
+-- server/apis/apps/v1/namespaces/shop/deployments/web-shop-example-com.json --
+{"kind": "Deployment", "apiVersion": "apps/v1", "metadata": {"name": "web-shop-example-com"}, "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "shop"}}}}
+-- server/api/v1/namespaces/shop/pods.json --
+{"kind": "PodList", "apiVersion": "v1", "items": [{"metadata": {"name": "web-1", "namespace": "shop"}, "spec": {"containers": [{"name": "app"}]},
+  "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}}]}

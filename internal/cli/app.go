@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/luchavez-technologies/larakube-go-cli/internal/kube"
+	"github.com/luchavez-technologies/larakube-go-cli/internal/parts"
 	"github.com/luchavez-technologies/larakube-go-cli/internal/registry"
 )
 
@@ -50,9 +51,25 @@ func newAppCommand(client clientFunc, ask askFunc) *cobra.Command {
 	cmd.AddCommand(
 		newAppListCommand(client, &namespace), newAppStatusCommand(app), newAppLogsCommand(app), newAppLimitsCommand(app),
 		newAppPauseCommand(app, ask), newAppResumeCommand(app), newAppRestartCommand(app),
+		newAppRunCommand(app), newAppOutputCommand(app), newAppCancelCommand(app),
 	)
 
 	return cmd
+}
+
+// appPart finds the app a command is about and one of its parts.
+func appPart(cmd *cobra.Command, app appFunc, args []string, part string) (*kube.Client, registry.App, parts.Part, error) {
+	server, chosen, err := app(cmd, args)
+	if err != nil {
+		return nil, registry.App{}, parts.Part{}, err
+	}
+	found, err := parts.Of(cmd.Context(), server, chosen)
+	if err != nil {
+		return nil, registry.App{}, parts.Part{}, err
+	}
+	wanted, err := parts.Find(found, chosen, part)
+
+	return server, chosen, wanted, err
 }
 
 func newAppListCommand(client clientFunc, namespace *string) *cobra.Command {

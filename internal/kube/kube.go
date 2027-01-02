@@ -2,14 +2,20 @@
 package kube
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
 	_ "k8s.io/client-go/plugin/pkg/client/auth" // sign-in helpers that managed clusters name in a kubeconfig
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/tools/remotecommand"
 	metrics "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
@@ -37,6 +43,7 @@ type Client struct {
 	Metrics metrics.Interface
 	// Server is its name in the kubeconfig. It is empty when the program runs inside the cluster.
 	Server string
+	config *rest.Config
 }
 
 // NewClient connects to the chosen server.
@@ -64,7 +71,20 @@ func NewClient(opts Options) (*Client, error) {
 		}
 	}
 
-	return &Client{Interface: client, Metrics: usage, Server: server}, nil
+	return &Client{Interface: client, Metrics: usage, Server: server, config: config}, nil
+}
+
+// Exec runs a program in a container, as kubectl exec does, and writes what it prints to out.
+func (c *Client) Exec(ctx context.Context, pod *corev1.Pod, container string, command []string, out io.Writer) error {
+	address := c.CoreV1().RESTClient().Post().Resource("pods").Namespace(pod.Namespace).Name(pod.Name).SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{Container: container, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
+
+	executor, err := remotecommand.NewWebSocketExecutor(c.config, "GET", address.String())
+	if err != nil {
+		return err
+	}
+
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: out, Stderr: io.Discard})
 }
 
 func loader(opts Options) clientcmd.ClientConfig {

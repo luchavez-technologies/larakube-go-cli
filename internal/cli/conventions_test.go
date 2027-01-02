@@ -56,5 +56,5 @@ func walk(cmd *cobra.Command, visit func(*cobra.Command)) {
 }
 
 func readsData(cmd *cobra.Command) bool {
-	return slices.Contains([]string{"list", "status", "limits", "pause", "resume", "restart"}, cmd.Name())
+	return slices.Contains([]string{"list", "status", "limits", "pause", "resume", "restart", "output"}, cmd.Name())
 }
